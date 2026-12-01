@@ -17,14 +17,61 @@ async function ask(): Promise<{ name: string; phone: string; password: string }>
     return { name: OWNER_NAME ?? "باسل", phone: OWNER_PHONE, password: OWNER_PASSWORD };
   }
   const rl = createInterface({ input: stdin, output: stdout });
+  let name: string;
+  let phone: string;
   try {
-    const name = (await rl.question("الاسم [باسل]: ")).trim() || "باسل";
-    const phone = await rl.question("رقم الهاتف (مثل +974xxxxxxxx أو 0912345678): ");
-    const password = await rl.question(`كلمة السر (${PASSWORD_MIN} أحرف على الأقل): `);
-    return { name, phone, password };
+    name = (await rl.question("الاسم [باسل]: ")).trim() || "باسل";
+    phone = await rl.question("رقم الهاتف (مثل +974xxxxxxxx أو 0912345678): ");
   } finally {
     rl.close();
   }
+  const password = await askHidden(`كلمة السر (${PASSWORD_MIN} أحرف على الأقل): `);
+  const again = await askHidden("أعد كتابة كلمة السر: ");
+  if (password !== again) throw new Error("كلمتا السر غير متطابقتين");
+  return { name, phone, password };
+}
+
+/**
+ * سؤال لا يُظهر ما يُكتب (نجمة لكل حرف) — حتى لا تظهر كلمة السر على الشاشة أو في لقطة.
+ * إن لم يكن الإدخال طرفية (مثل التمرير عبر أنبوب) يُقرأ سطر عادي.
+ */
+function askHidden(prompt: string): Promise<string> {
+  if (!stdin.isTTY) {
+    const rl = createInterface({ input: stdin, output: stdout, terminal: false });
+    stdout.write(prompt);
+    return rl.question("").finally(() => rl.close());
+  }
+  return new Promise((resolve, reject) => {
+    let value = "";
+    stdout.write(prompt);
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    const done = (fn: () => void) => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off("data", onData);
+      stdout.write("\n");
+      fn();
+    };
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === "\r" || ch === "\n") return done(() => resolve(value));
+        if (ch === "\u0003") return done(() => reject(new Error("أُلغي")));
+        if (ch === "\u007f" || ch === "\b") {
+          if (value.length > 0) {
+            value = value.slice(0, -1);
+            stdout.write("\b \b");
+          }
+          continue;
+        }
+        if (ch < " ") continue;
+        value += ch;
+        stdout.write("*");
+      }
+    };
+    stdin.on("data", onData);
+  });
 }
 
 async function main() {

@@ -2,6 +2,12 @@
 
 > الهدف: نسخة تجريبية على `ghusn.store` من خادم Hostinger KVM2، تُحدَّث بعد كل دمج.
 > أسماء الأزرار في Coolify وCloudflare قد تختلف قليلاً بين الإصدارات؛ الخطوات نفسها.
+> الأسماء هنا من النشر الفعلي الأول (نوفمبر 2026): **Coolify 4.7**، قالب Hostinger، ونطاق مشترى من Hostinger.
+
+**قواعد ذهبية**
+- لا تصوّر شاشة فيها كلمة سر أو مفتاح أو `DATABASE_URL`. إن حدث، غيّر القيمة.
+- Cloudflare: **Full (strict)** و**Always Use HTTPS: Off** دائماً (السبب في الخطوة 10).
+- على الخادم: لا `db:seed` بعد أول مرة، ولا `db:fresh` ولا `db:demo` أبداً.
 
 ## الصورة الكاملة
 
@@ -22,36 +28,40 @@
 ## أ. الإعداد لأول مرة
 
 ### 1) تجهيز الخادم (Hostinger)
-1. hPanel ← VPS ← نظام التشغيل: **Ubuntu 24.04** (أو قالب **Coolify** الجاهز إن ظهر في قائمة التطبيقات — يغنيك عن الخطوة 2).
-2. عيّن كلمة مرور root (أو أضف مفتاح SSH من جهازك — أفضل).
+1. hPanel ← VPS ← **OS & Panel** ← **Operating System** ← تبويب التطبيقات ← **Coolify** (Ubuntu 24.04 + Coolify مثبّت). هذا ما استخدمناه — **يغنيك عن الخطوة 2**.
+2. عيّن كلمة مرور root قوية (أو أضف مفتاح SSH من جهازك — أفضل). لا تحفظها في صورة.
 3. انسخ **عنوان IP** للخادم.
 4. hPanel ← VPS ← **Firewall**: اسمح بالمنافذ `22` (SSH) و`80` و`443` و`8000` (لوحة Coolify مؤقتاً).
 
-### 2) تثبيت Coolify
+### 2) تثبيت Coolify (فقط إن لم تستخدم القالب)
 من Terminal على الماك:
 ```bash
 ssh root@IP_الخادم
 curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash
 ```
-بعد انتهاء التثبيت افتح `http://IP_الخادم:8000` وأنشئ حساب المدير (بريدك وكلمة مرور قوية).
+في الحالتين: افتح `http://IP_الخادم:8000` وأنشئ حساب المدير (بريدك وكلمة مرور قوية). اختر **localhost** خادماً عند السؤال.
 
 ### 3) النطاق على Cloudflare
 1. أنشئ حساباً مجانياً على cloudflare.com ← **Add a site** ← `ghusn.store` ← الخطة Free.
-2. Cloudflare يعطيك **خادمَي أسماء** (nameservers). ادخل لوحة الجهة التي اشتريت منها النطاق (Hostinger: Domains ← DNS / Nameservers ← Change nameservers؛ GoDaddy: My Products ← DNS ← Nameservers ← Change ← I'll use my own) وضع الاثنين مكان الحاليين.
+2. Cloudflare يعطيك **خادمَي أسماء** (nameservers). ادخل لوحة الجهة التي اشتريت منها النطاق — عندنا **Hostinger**: hPanel ← Domains ← `ghusn.store` ← **DNS / Nameservers** ← **Change nameservers** ← ضع الاثنين مكان الحاليين.
+   > لماذا Cloudflare والنطاق من Hostinger؟ حماية من الهجمات، تسريع، إخفاء IP الخادم، وتخزين الصور لاحقاً (R2). Hostinger يبقى مسجّل النطاق فقط.
 3. انتظر حتى تظهر الحالة **Active** في Cloudflare (دقائق إلى ساعات).
 4. Cloudflare ← DNS ← Records، أضف:
 
 | Type | Name | Content | Proxy |
 |---|---|---|---|
 | A | `@` | IP الخادم | **DNS only** (رمادي) مؤقتاً |
-| A | `www` | IP الخادم | **DNS only** (رمادي) مؤقتاً |
+| CNAME | `www` | `ghusn.store` | **DNS only** (رمادي) مؤقتاً |
 
-5. Cloudflare ← SSL/TLS ← Overview: **Full (strict)**.
+5. Cloudflare ← SSL/TLS ← Overview: **Full** مؤقتاً (يصبح **Full (strict)** في الخطوة 10 بعد التأكد من الشهادة).
+6. Cloudflare ← SSL/TLS ← Edge Certificates ← **Always Use HTTPS: Off** — واتركه هكذا دائماً.
 
 > الرمادي أولاً حتى يصدر Coolify شهادة SSL بلا عوائق؛ نحوّله للبرتقالي في الخطوة 10.
 
 ### 4) ربط GitHub بـ Coolify
-Coolify ← **Sources** ← **+ Add** ← GitHub App ← اتبع الخطوات، وعند التثبيت اختر **Only select repositories** ← `basil-42/ghusn`.
+1. Coolify ← **Integrations** ← **Sources** (في إصدارات أقدم: **Sources** مباشرة) ← **+ Add** ← **GitHub App** ← الاسم `ghusn-github` ← اتبع الخطوات حتى GitHub.
+2. عند التثبيت في GitHub اختر **Only select repositories** ← `basil-42/ghusn`.
+3. في إعدادات الـ Source بعد العودة: أطفئ **Preview Deployments** (لا نريد نسخة تُبنى لكل طلب دمج — تستهلك الخادم).
 
 ### 5) قاعدة البيانات
 1. Coolify ← **Projects** ← **+ Add** ← الاسم `غصن` ← بيئة `production`.
@@ -60,23 +70,29 @@ Coolify ← **Sources** ← **+ Add** ← GitHub App ← اتبع الخطوات
 4. تبويب **Backups** ← فعّل جدولاً يومياً (مثلاً `0 3 * * *`). الوجهة الخارجية (Backblaze B2) في القسم ج.
 
 ### 6) التطبيق
-1. في نفس المشروع **+ New** ← **Private Repository (with GitHub App)** ← `basil-42/ghusn` ← الفرع `main`.
-2. **Build Pack: Dockerfile** (الملف في جذر المستودع).
-3. **Domains:** `https://ghusn.store,https://www.ghusn.store` — والمنفذ **Ports Exposes:** `3000`.
-4. فعّل **Auto Deploy** (النشر تلقائياً عند كل دمج في `main`).
+1. في نفس المشروع **+ New** ← **Git Repository (with GitHub App)** (اسمها في إصدارات أقدم: Private Repository (with GitHub App)) ← `ghusn-github` ← `basil-42/ghusn` ← الفرع `main`.
+2. **Build Pack: Dockerfile** ← ⚠️ Coolify يكتشف `docker-compose.yml` ويختار **Docker Compose** تلقائياً — هذا خطأ (ذلك الملف لقاعدة البيانات المحلية على الماك فقط). غيّره إلى **Dockerfile**.
+3. **Ports Exposes:** `3000`.
+4. **Domains:** احذف النطاق المؤقت (`…sslip.io`) وأضف `https://ghusn.store` و`https://www.ghusn.store` (في 4.7 حقل لكل نطاق: البروتوكول `https` وحده والنطاق وحده). اختر **Redirect to non-www** حتى يتحوّل `www` إلى `ghusn.store`.
+5. **Advanced** ← تأكد أن **Auto Deploy** مفعّل (النشر تلقائياً عند كل دمج في `main`).
 
 ### 7) متغيرات البيئة
-التطبيق ← **Environment Variables** (اترك «Build Variable» غير مفعّل):
+التطبيق ← **Environment Variables** (اترك «Build Variable» غير مفعّل).
+
+الأسهل: **Developer View** ← الصق الأسطر بصيغة `KEY=value` (سطر لكل متغير، بلا مسافات حول `=`) ← **Save** **قبل** الرجوع للعرض العادي (تغيير العرض قبل الحفظ يضيّع ما كتبته). انتبه:
+- ضع القيمة الحقيقية، لا النص الإرشادي العربي من هذا الجدول.
+- الرابط الطويل يجب أن يبقى في سطر واحد.
+- فعّل **Hide all values** (أو ما يماثلها) حتى لا تظهر القيم في السجلات واللقطات.
 
 | المتغير | القيمة |
 |---|---|
 | `DATABASE_URL` | الرابط الداخلي من الخطوة 5 |
 | `APP_URL` | `https://ghusn.store` |
 | `BETTER_AUTH_URL` | `https://ghusn.store` |
-| `BETTER_AUTH_SECRET` | ناتج `openssl rand -base64 32` على الماك — **لا تغيّره بعد التشغيل** (يخرج الجميع) |
+| `BETTER_AUTH_SECRET` | على الماك: `openssl rand -base64 32 \| tr -d '\n' \| pbcopy` (يُنسخ دون أن يظهر) ثم الصق. تغييره يُخرج الجميع من حساباتهم فقط — غيّره إن انكشف |
 | `MAPTILER_KEY` | اختياري — طبقة القمر الصناعي (D-164) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | اختياري — إشعارات الجوال (`pnpm push:keys` على الماك ينشئها) |
-| `UMAMI_SCRIPT_URL` / `UMAMI_WEBSITE_ID` | اختياري — قياس الزيارات |
+| `UMAMI_SCRIPT_URL` / `UMAMI_WEBSITE_ID` | اختياري — قياس الزيارات (القسم و) |
 
 `UPLOAD_DIR=/data/uploads` و`CHROMIUM_PATH` مضبوطان في الصورة نفسها.
 
@@ -90,14 +106,24 @@ Coolify ← **Sources** ← **+ Add** ← GitHub App ← اتبع الخطوات
 3. التطبيق ← **Terminal** (داخل حاوية التطبيق)، مرة واحدة فقط:
 ```bash
 pnpm db:seed        # العملات، المحافظ، الأقسام التسعة
-pnpm owner:setup    # اسمك ورقم هاتفك وكلمة المرور للدخول
+pnpm owner:setup    # اسمك ورقم هاتفك وكلمة المرور للدخول (تظهر نجوماً، وتُكتب مرتين)
 ```
+> `owner:setup` يصلح أيضاً لتغيير كلمة سر المالك أو استعادة الدخول لاحقاً — ويُنهي كل الجلسات القديمة.
 > لا تشغّل `db:seed` مرة ثانية بعد تعديل الأقسام (يعيد أسماءها وترتيبها). ولا `db:fresh` أو `db:demo` على الخادم أبداً.
 
-### 10) التحقق والتحويل للبرتقالي
+### 10) التحقق، الشهادة، والتحويل للبرتقالي
 1. افتح `https://ghusn.store` و`https://ghusn.store/login` و`https://ghusn.store/api/health` (يجب `{"ok":true}`).
 2. Cloudflare ← DNS ← حوّل السجلين إلى **Proxied** (برتقالي) ← تأكد أن الموقع ما زال يعمل.
-3. Cloudflare ← SSL/TLS ← Edge Certificates ← **Always Use HTTPS: On**.
+3. **تحقق أن الخادم يملك شهادة Let's Encrypt** (من Terminal على الماك، لكل نطاق):
+```bash
+openssl s_client -connect IP_الخادم:443 -servername ghusn.store </dev/null 2>/dev/null | openssl x509 -noout -issuer -subject -dates
+openssl s_client -connect IP_الخادم:443 -servername www.ghusn.store </dev/null 2>/dev/null | openssl x509 -noout -issuer -subject
+```
+   - `issuer` فيه **Let's Encrypt** ← ممتاز.
+   - `issuer` = **TRAEFIK DEFAULT CERT** ← الشهادة لم تصدر: تأكد أن **Always Use HTTPS: Off**، ثم Coolify ← Servers ← localhost ← **Proxy** ← **Restart Proxy**، وانتظر دقيقتين وأعد الفحص. إن بقيت: Proxy ← **Logs** وابحث عن `acme`.
+4. Cloudflare ← SSL/TLS ← Overview ← **Full (strict)** ← تأكد أن الروابط الثلاثة تعمل.
+
+> **لماذا Always Use HTTPS: Off؟** Let's Encrypt يتحقق من النطاق بزيارة رابط عبر `http`. هذا الخيار يجعل Cloudflare يحوّل الزيارة إلى `https` قبل أن تصل إلى Coolify، فيفشل الإصدار — ثم التجديد كل شهرين. لا خسارة في إطفائه: Coolify نفسه يحوّل الزوار من `http` إلى `https`.
 
 ### 11) الضبط داخل النظام
 بنفس ترتيب `docs/trial-run.md`: سعر الصرف، حساب بنكك (الضبط ← المتجر)، المستخدمون (أخواتك)، الأقسام والمنتجات، التغليف وأسعاره، البانرات.
@@ -114,7 +140,8 @@ pnpm owner:setup    # اسمك ورقم هاتفك وكلمة المرور لل�
 **على الماك** يبقى التحديث كما هو (`git pull` ثم `pnpm install` و`pnpm db:migrate` عند الحاجة).
 
 ### التراجع
-- Coolify ← التطبيق ← **Deployments** ← اختر نشراً سابقاً ← **Rollback** (يعود الكود فوراً).
+- Coolify ← التطبيق ← **Rollback** (أو **Deployments**) ← اختر نشراً سابقاً ← **Rollback** (يعود الكود فوراً).
+- إن فشل البناء نفسه فلا حاجة للتراجع: النسخة القديمة تبقى تعمل. أرسل آخر أسطر **Deployment Logs**.
 - الترحيلات لا تُلغى تلقائياً. إن كان الخلل في قاعدة البيانات نفسها: أخبرني قبل أي شيء، والحل الأخير استعادة نسخة **Backup Now** من الخطوة 2.
 
 ---
@@ -129,6 +156,20 @@ pnpm owner:setup    # اسمك ورقم هاتفك وكلمة المرور لل�
 - **قفل الموقع عن العامة:** Cloudflare ← Zero Trust ← Access ← Application لـ `ghusn.store` ← سياسة: بريدك وبريد أخواتك فقط (رمز يصل بالبريد). يُزال القفل عند الافتتاح.
 - **إغلاق المنفذ 8000:** Coolify ← Settings ← Instance Domain: `https://coolify.ghusn.store` (سجل A رمادي له)، ثم احذف المنفذ 8000 من جدار الحماية.
 
+## و. قياس الزيارات — Umami (D-108)
+الكود جاهز؛ يكفي تثبيت Umami وضبط متغيرين.
+1. Cloudflare ← DNS ← `CNAME` باسم `stats` إلى `ghusn.store` (Proxied).
+2. Coolify ← المشروع ← production ← **+ New** ← **Services** ← ابحث **Umami** (يأتي مع قاعدة بياناته) ← في خدمة Umami ضع النطاق `https://stats.ghusn.store` ← **Deploy**.
+3. افتح `https://stats.ghusn.store` ← الدخول الافتراضي `admin` / `umami` ← **غيّر كلمة السر فوراً** (Settings ← Profile).
+4. Settings ← Websites ← **Add website** (الاسم `غصن`، النطاق `ghusn.store`) ← Edit ← Tracking code ← انسخ `data-website-id`.
+5. التطبيق ← Environment Variables:
+```
+UMAMI_SCRIPT_URL=https://stats.ghusn.store/script.js
+UMAMI_WEBSITE_ID=القيمة-المنسوخة
+```
+   ← Save ← Redeploy.
+6. افتح المتجر من جوالك ← يجب أن يظهر زائر في **Realtime** خلال ثوانٍ. لوحة الإدارة ونقطة البيع لا تُقاس (مقصود).
+
 ## هـ. مشاكل شائعة
 
 | العرض | السبب والحل |
@@ -137,5 +178,8 @@ pnpm owner:setup    # اسمك ورقم هاتفك وكلمة المرور لل�
 | الحالة unhealthy و`/api/health` = 503 | `DATABASE_URL` خطأ أو القاعدة متوقفة ← تحقق من الرابط الداخلي وأن `ghusn-db` يعمل |
 | خطأ في السجل عن `BETTER_AUTH_SECRET` | المتغير غير مضبوط ← الخطوة 7 |
 | الصور اختفت بعد التحديث | المجلد الدائم غير مضاف ← الخطوة 8 |
-| خطأ شهادة SSL أو «Too many redirects» | Cloudflare على Flexible ← اجعله **Full (strict)** |
+| «Too many redirects» | Cloudflare على Flexible ← اجعله **Full (strict)** |
+| خطأ Cloudflare **526** | الخادم بلا شهادة صالحة (TRAEFIK DEFAULT CERT) ← الخطوة 10 (3) |
+| Coolify اختار Docker Compose والنشر فشل | Build Pack ← **Dockerfile** (الخطوة 6) |
+| «Not secure» على جهاز واحد فقط والشهادة من برنامج حماية (مثل ReasonLabs/RAV) | برنامج الحماية يعترض HTTPS على ذلك الجهاز — ليس خللاً في الموقع. جرّب من الجوال على بيانات الهاتف |
 | الدخول يرجع لصفحة الدخول | `APP_URL`/`BETTER_AUTH_URL` لا يطابقان الرابط الذي تفتحه (مع/بدون www) |
