@@ -10,10 +10,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pat
   if (!isSafeKey(key) || !key.endsWith(".webp") || key.startsWith("private/")) {
     return new Response("Not found", { status: 404 });
   }
-  // المقاس المتوسط يُولَّد لما رُفع بعد D-101 (البانرات) وD-105 (المنتجات) فقط؛ صورة أقدم تُقدَّم بمقاسها الكبير
+  // المقاس المتوسط يُولَّد لما رُفع بعد D-101 (البانرات) وD-105 (المنتجات) فقط، والعريض (2000) لأغلفة المناسبات
+  // بعد D-169؛ صورة أقدم تُقدَّم بمقاسها الكبير (1200)
   const body =
     (await storage.get(key)) ??
-    (key.endsWith("-800.webp") ? await storage.get(key.replace(/-800\.webp$/, "-1200.webp")) : null);
+    (/-(800|2000)\.webp$/.test(key) ? await storage.get(key.replace(/-(800|2000)\.webp$/, "-1200.webp")) : null);
   if (!body) return new Response("Not found", { status: 404 });
   return new Response(new Uint8Array(body), {
     headers: {

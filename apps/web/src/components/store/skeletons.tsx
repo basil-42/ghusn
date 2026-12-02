@@ -53,7 +53,7 @@ export function ProductGridSkeleton({ count = 10 }: { count?: number }) {
 export function ListingSkeleton({ banner = true }: { banner?: boolean }) {
   return (
     <Busy className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 py-10 md:px-6">
-      {banner ? <Skel className="aspect-[2/1] rounded-[14px] md:aspect-[3/1]" /> : null}
+      {banner ? <Skel className="aspect-[2/1] rounded-[14px]" /> : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-2">
           <Skel className="h-9 w-48" />

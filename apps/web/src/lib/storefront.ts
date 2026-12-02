@@ -274,10 +274,12 @@ export interface StoreOccasion {
   slug: string;
   name: string;
   description: string | null;
-  /** الأيقونة المربعة (دوائر المناسبات)، أو صورة أول منتج. */
+  /** الأيقونة المربعة (دوائر المناسبات) — المرفوعة فقط (D-168). */
   imageUrl: string | null;
   /** الغلاف العريض 2:1 (بطاقة الموسم، أعلى صفحة المناسبة) — بلا بديل (D-102). */
   coverUrl: string | null;
+  /** نسخة الغلاف 2000px للكمبيوتر (D-169)؛ الأغلفة الأقدم تُقدَّم بمقاس 1200 من نفس الرابط. */
+  coverWideUrl: string | null;
 }
 
 /** المناسبات الظاهرة التي فيها منتج متاح واحد على الأقل (D-92). */
@@ -305,6 +307,7 @@ export async function listStoreOccasions(locale: Locale): Promise<StoreOccasion[
         description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),
         imageUrl: icon ? imageUrl(icon, "thumb") : null,
         coverUrl: o.coverKey ? imageUrl(o.coverKey, "full") : null,
+        coverWideUrl: o.coverKey ? imageUrl(o.coverKey, "wide") : null,
       };
     });
 }
@@ -318,6 +321,7 @@ export async function getStoreOccasion(locale: Locale, slug: string): Promise<St
     description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),
     imageUrl: o.imageKey ? imageUrl(o.imageKey, "full") : null,
     coverUrl: o.coverKey ? imageUrl(o.coverKey, "full") : null,
+    coverWideUrl: o.coverKey ? imageUrl(o.coverKey, "wide") : null,
   };
 }
 
@@ -338,6 +342,7 @@ export async function getSeasonBanner(locale: Locale, now = new Date()): Promise
     description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),
     imageUrl: o.imageKey ? imageUrl(o.imageKey, "full") : null,
     coverUrl: o.coverKey ? imageUrl(o.coverKey, "full") : null,
+    coverWideUrl: o.coverKey ? imageUrl(o.coverKey, "wide") : null,
   };
 }
 

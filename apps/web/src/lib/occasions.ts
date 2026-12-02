@@ -71,9 +71,10 @@ export async function saveOccasion(input: OccasionInput): Promise<void> {
   if (!!start !== !!end) throw new OccasionError("حددي تاريخ بداية البانر ونهايته معاً، أو اتركيهما فارغين.");
   if (start && end && start > end) throw new OccasionError("نهاية البانر قبل بدايته.");
 
-  const upload = async (file: File, medium = false) => {
+  // الغلاف: متوسط للجوال وبطاقة الرئيسية، وعريض (2000) للكمبيوتر (D-169)
+  const upload = async (file: File, cover = false) => {
     try {
-      return await savePublicImage(file, "occasions", { medium });
+      return await savePublicImage(file, "occasions", { medium: cover, wide: cover });
     } catch (e) {
       if (e instanceof ImageError) throw new OccasionError(e.message);
       throw e;

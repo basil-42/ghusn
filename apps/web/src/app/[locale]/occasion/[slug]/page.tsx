@@ -50,7 +50,7 @@ export default async function OccasionPage({ params, searchParams }: Props) {
   const products = await listStoreProducts(locale, { occasionSlug: slug, sort });
   return (
     <ProductListing
-      cover={occasion.coverUrl}
+      cover={occasion.coverUrl ? { src: occasion.coverUrl, wide: occasion.coverWideUrl ?? occasion.coverUrl } : null}
       title={occasion.name}
       subtitle={occasion.description}
       pathname={`/occasion/${slug}`}
