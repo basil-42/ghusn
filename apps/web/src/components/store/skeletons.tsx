@@ -53,18 +53,36 @@ export function ProductGridSkeleton({ count = 10 }: { count?: number }) {
 export function ListingSkeleton({ banner = true }: { banner?: boolean }) {
   return (
     <Busy className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 py-10 md:px-6">
-      {banner ? <Skel className="aspect-[2/1] rounded-[14px]" /> : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-2">
-          <Skel className="h-9 w-48" />
-          <Skel className="h-4 w-24" />
+      {banner ? (
+        // صفحة المناسبة (D-170): الغلاف فوق العنوان على الجوال، وبجانبه في بطاقة على الكمبيوتر
+        <div className="flex flex-col gap-6 md:grid md:grid-cols-2 md:items-center md:gap-8 md:rounded-2xl md:border md:border-line md:bg-card md:p-4">
+          <Skel className="order-first aspect-[2/1] rounded-[14px] md:order-last md:rounded-xl" />
+          <div className="flex flex-col gap-4 md:ps-4">
+            <div className="flex flex-col gap-2">
+              <Skel className="h-9 w-48" />
+              <Skel className="h-4 w-64 max-w-full" />
+              <Skel className="h-4 w-24" />
+            </div>
+            <div className="flex gap-1">
+              <Skel className="h-11 w-24 rounded-full" />
+              <Skel className="h-11 w-28 rounded-full" />
+              <Skel className="h-11 w-28 rounded-full" />
+            </div>
+          </div>
         </div>
-        <div className="flex gap-1">
-          <Skel className="h-11 w-24 rounded-full" />
-          <Skel className="h-11 w-28 rounded-full" />
-          <Skel className="h-11 w-28 rounded-full" />
+      ) : (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-col gap-2">
+            <Skel className="h-9 w-48" />
+            <Skel className="h-4 w-24" />
+          </div>
+          <div className="flex gap-1">
+            <Skel className="h-11 w-24 rounded-full" />
+            <Skel className="h-11 w-28 rounded-full" />
+            <Skel className="h-11 w-28 rounded-full" />
+          </div>
         </div>
-      </div>
+      )}
       <ProductGridSkeleton />
     </Busy>
   );
