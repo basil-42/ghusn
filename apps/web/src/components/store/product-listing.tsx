@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import type { StoreProductCard, StoreSort } from "@/lib/storefront";
@@ -26,8 +25,8 @@ export async function ProductListing({
 }: {
   /** زر بجانب العنوان (المشاركة في صفحة المناسبة) */
   action?: React.ReactNode;
-  /** غلاف عريض أعلى الصفحة (صفحة المناسبة، D-102). */
-  cover?: string | null;
+  /** غلاف عريض أعلى الصفحة (صفحة المناسبة، D-102): 1200px، و2000px للشاشات الواسعة (D-169). */
+  cover?: { src: string; wide: string } | null;
   title: string;
   subtitle?: string | null;
   pathname: string;
@@ -40,15 +39,16 @@ export async function ProductListing({
   return (
     <div className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 md:px-6 py-10">
       {cover ? (
-        <div className="relative aspect-[2/1] overflow-hidden rounded-[14px] bg-muted md:aspect-[3/1]">
-          <Image
-            src={cover}
+        // 2:1 على كل الشاشات = نفس مقاس الرفع (1200×600) فلا يُقص شيء (D-169؛ كان 3:1 على الكمبيوتر)
+        <div className="relative aspect-[2/1] overflow-hidden rounded-[14px] bg-muted">
+          {/* eslint-disable-next-line @next/next/no-img-element -- WebP جاهزة بمقاسين من /media (srcSet) */}
+          <img
+            src={cover.src}
+            srcSet={`${cover.src} 1200w, ${cover.wide} 2000w`}
+            sizes="(min-width: 1240px) 1192px, calc(100vw - 32px)"
             alt=""
-            fill
-            priority
-            sizes="(min-width: 1240px) 1200px, 100vw"
-            className="object-cover"
-            unoptimized
+            fetchPriority="high"
+            className="absolute inset-0 size-full object-cover"
           />
         </div>
       ) : null}

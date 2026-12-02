@@ -10,9 +10,10 @@ const MAX_PIXELS = 50_000_000; // حماية من صور ضخمة مصمَّمة
 
 /**
  * مقاسات WebP المولَّدة: كبيرة للعرض والمتجر، وصغيرة للقوائم (§2.2: صفحات خفيفة على 3G). «medium» للجوال:
- * البانرات (D-101) وصور المنتجات (D-105) — لا يُولَّد لغيرها.
+ * البانرات (D-101) وصور المنتجات (D-105) — لا يُولَّد لغيرها. «wide» لأغلفة المناسبات على الكمبيوتر (D-169):
+ * الغلاف بعرض الصفحة (حتى 1192px) فيحتاج دقة أعلى على الشاشات الحادة.
  */
-export const IMAGE_SIZES = { full: 1200, medium: 800, thumb: 400 } as const;
+export const IMAGE_SIZES = { wide: 2000, full: 1200, medium: 800, thumb: 400 } as const;
 export type ImageSize = keyof typeof IMAGE_SIZES;
 
 export const imageFileKey = (key: string, size: ImageSize) => `${key}-${IMAGE_SIZES[size]}.webp`;
@@ -25,10 +26,12 @@ async function renderAndStore(
   input: Buffer,
   key: string,
   withMedium = false,
+  withWide = false,
 ): Promise<{ width: number; height: number }> {
   let full: { data: Buffer; info: OutputInfo };
   let thumb: Buffer;
   let medium: Buffer | null = null;
+  let wide: Buffer | null = null;
   try {
     const base = sharp(input, { limitInputPixels: MAX_PIXELS, failOn: "error" }).rotate();
     full = await base
@@ -53,22 +56,34 @@ async function renderAndStore(
         .webp({ quality: 78 })
         .toBuffer();
     }
+    if (withWide) {
+      wide = await base
+        .clone()
+        .resize({ width: IMAGE_SIZES.wide, height: IMAGE_SIZES.wide, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 78 })
+        .toBuffer();
+    }
   } catch {
     throw new ImageError("تعذّرت قراءة الصورة. استخدمي صورة JPG أو PNG أو WebP.");
   }
   await storage.put(imageFileKey(key, "full"), full.data, "image/webp");
   await storage.put(imageFileKey(key, "thumb"), thumb, "image/webp");
   if (medium) await storage.put(imageFileKey(key, "medium"), medium, "image/webp");
+  if (wide) await storage.put(imageFileKey(key, "wide"), wide, "image/webp");
   return { width: full.info.width, height: full.info.height };
 }
 
 /** صورة عامة لغير المنتجات (مثل المناسبات) بنفس المعالجة؛ المفتاح من المحتوى. */
-export async function savePublicImage(file: File, prefix: string, opts: { medium?: boolean } = {}): Promise<string> {
+export async function savePublicImage(
+  file: File,
+  prefix: string,
+  opts: { medium?: boolean; wide?: boolean } = {},
+): Promise<string> {
   if (file.size === 0) throw new ImageError("الملف فارغ.");
   if (file.size > MAX_UPLOAD_BYTES) throw new ImageError("الصورة أكبر من 10 ميغابايت.");
   const input = Buffer.from(await file.arrayBuffer());
   const key = `${prefix}/${createHash("sha256").update(input).digest("hex").slice(0, 20)}`;
-  await renderAndStore(input, key, opts.medium);
+  await renderAndStore(input, key, opts.medium, opts.wide);
   return key;
 }
 
