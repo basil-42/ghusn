@@ -86,7 +86,7 @@ export function OccasionForm({ initial }: { initial: OccasionFormValue }) {
             ) : null}
           </span>
           <span className="text-xs text-muted-foreground">
-            صورة مربعة 600×600، الهدية في الوسط وبلا كتابة. تظهر في «تسوّق حسب المناسبة». بدونها تُستخدم صورة أول منتج.
+            صورة مربعة 600×600، الهدية في الوسط وبلا كتابة. تظهر في «تسوّق حسب المناسبة». بدونها يظهر رمز غصن.
           </span>
         </div>
         <div className={`${field} sm:col-span-2`}>

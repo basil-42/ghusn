@@ -176,7 +176,10 @@ export function MobileMenu({
                     {c.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- مصغّرة WebP جاهزة من /media
                       <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
-                    ) : null}
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element -- رمز الهوية بلا صورة مرفوعة (D-168)
+                      <img src="/brand/leaves-sage.svg" alt="" className="m-auto size-4 h-full opacity-50" />
+                    )}
                   </span>
                   {c.name}
                 </Link>

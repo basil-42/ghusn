@@ -45,7 +45,7 @@ export async function updateCategory(_prev: CategoryState, formData: FormData): 
     margins.minMargin = minMargin.toFixed(4);
   }
 
-  // صورة القسم في دوائر المتجر (D-139): رفع جديد يستبدلها، و«حذفها» يعيد صورة أحدث منتج
+  // صورة القسم في دوائر المتجر (D-139): رفع جديد يستبدلها، و«حذفها» يعيد رمز غصن (D-168)
   const image = formData.get("image");
   let imageKey: string | null | undefined;
   if (image instanceof File && image.size > 0) {

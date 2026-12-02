@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { prisma } from "@ghusn/db";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { imageUrl } from "@/lib/product-images";
-import { categoryAutoCovers } from "@/lib/storefront";
 import { CategoryForm, NewCategoryForm } from "./forms";
 import { PageHeader } from "@/components/admin/page-header";
 
@@ -15,13 +15,11 @@ const pct = (d: { mul(n: number): { toString(): string } }) => d.mul(100).toStri
 export default async function CategoriesPage() {
   const session = await requirePermission({ category: ["update"] });
   const canEditMargin = roleCan(session.user.role, { margin: ["update"] });
-  const [categories, autoCovers] = await Promise.all([
-    prisma.category.findMany({
-      orderBy: { sortOrder: "asc" },
-      include: { _count: { select: { products: { where: { deletedAt: null } } } } },
-    }),
-    categoryAutoCovers(),
-  ]);
+  const categories = await prisma.category.findMany({
+    orderBy: { sortOrder: "asc" },
+    include: { _count: { select: { products: { where: { deletedAt: null } } } } },
+  });
+  const missing = categories.filter((c) => c.isActive && !c.imageKey).length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -33,6 +31,12 @@ export default async function CategoriesPage() {
             : "أقسام المتجر ونقطة البيع وترتيبها."
         }
       />
+      {missing ? (
+        <p className="rounded-xl border border-line bg-card px-4 py-3 text-sm">
+          <Badge variant="warning">{missing} بلا صورة</Badge>{" "}
+          <span className="text-muted-foreground">تظهر في المتجر برمز غصن حتى تُرفع صورتها.</span>
+        </p>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -57,7 +61,6 @@ export default async function CategoriesPage() {
               defaultWrapSize: c.defaultWrapSize,
               productCount: c._count.products,
               imageUrl: c.imageKey ? imageUrl(c.imageKey, "thumb") : null,
-              fallbackUrl: autoCovers.get(c.id) ?? null,
             }}
           />
         ))}

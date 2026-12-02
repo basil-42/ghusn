@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { Field } from "@/components/form-field";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { ImageInput } from "@/components/image-input";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
@@ -18,10 +19,8 @@ export interface CategoryRow {
   /** حجم التغليف الافتراضي لمنتجات القسم (D-165). */
   defaultWrapSize: "SMALL" | "MEDIUM" | "LARGE" | "NONE";
   productCount: number;
-  /** الصورة المرفوعة، أو null (تُستخدم صورة أحدث منتج). */
+  /** الصورة المرفوعة، أو null (يظهر رمز غصن في المتجر — D-168). */
   imageUrl: string | null;
-  /** ما يظهر في المتجر الآن إن لم تُرفع صورة. */
-  fallbackUrl: string | null;
 }
 
 const fileClass =
@@ -35,7 +34,10 @@ export function CategoryForm({ category, canEditMargin }: { category: CategoryRo
       className="grid grid-cols-1 gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2"
     >
       <input type="hidden" name="id" value={category.id} />
-      <p className="text-sm text-muted-foreground sm:col-span-2">{category.productCount} منتج</p>
+      <p className="flex items-center gap-2 text-sm text-muted-foreground sm:col-span-2">
+        {category.productCount} منتج
+        {category.imageUrl ? null : <Badge variant="warning">بلا صورة</Badge>}
+      </p>
       <Field label="الاسم بالعربي" name="nameAr" id={`ar-${category.id}`} defaultValue={category.nameAr} required />
       <Field
         label="الاسم بالإنجليزي"
@@ -85,7 +87,7 @@ export function CategoryForm({ category, canEditMargin }: { category: CategoryRo
           <ImageInput
             name="image"
             accept="image/jpeg,image/png,image/webp"
-            preview={{ shape: "circle", current: category.imageUrl ?? category.fallbackUrl }}
+            preview={{ shape: "circle", current: category.imageUrl }}
             className={fileClass}
           />
           {category.imageUrl ? (
@@ -97,7 +99,7 @@ export function CategoryForm({ category, canEditMargin }: { category: CategoryRo
         <span className="text-xs text-muted-foreground">
           {category.imageUrl
             ? "صورة مرفوعة — تظهر دائماً في «تسوّق حسب القسم»."
-            : "مربعة 600×600 والمنتج في الوسط بلا كتابة. بدونها تُستخدم صورة أحدث منتج في القسم (المعروضة الآن)."}
+            : "مربعة 600×600 والمنتج في الوسط بلا كتابة. بدونها يظهر رمز غصن في «تسوّق حسب القسم»."}
         </span>
       </div>
       <label className="flex min-h-11 items-center gap-3 sm:col-span-2">
