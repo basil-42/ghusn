@@ -19,6 +19,9 @@ export interface OccasionFormValue {
   nameEn: string;
   descriptionAr: string;
   descriptionEn: string;
+  ctaAr: string;
+  ctaEn: string;
+  ctaMessage: string;
   isActive: boolean;
   sortOrder: number;
   bannerStart: string;
@@ -109,6 +112,31 @@ export function OccasionForm({ initial }: { initial: OccasionFormValue }) {
             يظهر في بطاقة «هدايا الموسم» بالرئيسية وأعلى صفحة المناسبة. بدونه تظهر البطاقة بلون الهوية.
           </span>
         </div>
+        <fieldset className="flex flex-col gap-3 rounded-xl border border-line p-3 sm:col-span-2">
+          <legend className="px-1 text-sm font-semibold">زر خاص بالمناسبة (اختياري)</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={field}>
+              <span className="text-sm font-semibold">نص الزر بالعربي</span>
+              <Input name="ctaAr" defaultValue={initial.ctaAr} maxLength={40} placeholder="اطلبي تغليف شيلة العروس" />
+            </label>
+            <label className={field}>
+              <span className="text-sm font-semibold">نص الزر بالإنجليزي</span>
+              <Input name="ctaEn" defaultValue={initial.ctaEn} maxLength={40} dir="ltr" />
+            </label>
+            <label className={`${field} sm:col-span-2`}>
+              <span className="text-sm font-semibold">رسالة واتساب الجاهزة</span>
+              <Input
+                name="ctaMessage"
+                defaultValue={initial.ctaMessage}
+                maxLength={300}
+                placeholder="مرحباً، أريد تغليف شيلة عروس…"
+              />
+            </label>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            يفتح واتساب المحل (الرقم من «الضبط») وهذه الرسالة مكتوبة. اتركي نص الزر بالعربي فارغاً لإخفائه.
+          </span>
+        </fieldset>
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" name="isActive" defaultChecked={initial.isActive} className="size-5 accent-forest" />
           <span className="font-semibold">تظهر في المتجر</span>

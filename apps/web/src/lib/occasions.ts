@@ -27,6 +27,9 @@ export async function listOccasionsForAdmin() {
     descriptionEn: o.descriptionEn ?? "",
     imageKey: o.imageKey,
     coverKey: o.coverKey,
+    ctaAr: o.ctaAr ?? "",
+    ctaEn: o.ctaEn ?? "",
+    ctaMessage: o.ctaMessage ?? "",
     isActive: o.isActive,
     sortOrder: o.sortOrder,
     bannerStart: toDay(o.bannerStart),
@@ -50,6 +53,10 @@ export interface OccasionInput {
   nameEn: string;
   descriptionAr: string | null;
   descriptionEn: string | null;
+  /** زر واتساب خاص (D-171): بلا نص عربي = لا زر */
+  ctaAr: string | null;
+  ctaEn: string | null;
+  ctaMessage: string | null;
   isActive: boolean;
   sortOrder: number;
   bannerStart: string | null;
@@ -100,6 +107,9 @@ export async function saveOccasion(input: OccasionInput): Promise<void> {
     nameEn: input.nameEn,
     descriptionAr: input.descriptionAr,
     descriptionEn: input.descriptionEn,
+    ctaAr: input.ctaAr,
+    ctaEn: input.ctaAr ? input.ctaEn : null,
+    ctaMessage: input.ctaAr ? input.ctaMessage : null,
     isActive: input.isActive,
     sortOrder: input.sortOrder,
     bannerStart: start ? shopDayStart(start) : null,

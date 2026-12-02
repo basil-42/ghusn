@@ -312,10 +312,21 @@ export async function listStoreOccasions(locale: Locale): Promise<StoreOccasion[
     });
 }
 
-export async function getStoreOccasion(locale: Locale, slug: string): Promise<StoreOccasion | null> {
+/** زر المناسبة الخاص (D-171): النص بلغة الزائر (الإنجليزي يرجع للعربي) والرسالة الجاهزة لواتساب. */
+export interface OccasionCta {
+  label: string;
+  message: string;
+}
+
+export async function getStoreOccasion(
+  locale: Locale,
+  slug: string,
+): Promise<(StoreOccasion & { cta: OccasionCta | null }) | null> {
   const o = await prisma.occasion.findFirst({ where: { slug, isActive: true } });
   if (!o) return null;
+  const ctaLabel = locale === "en" ? o.ctaEn || o.ctaAr : o.ctaAr;
   return {
+    cta: ctaLabel ? { label: ctaLabel, message: o.ctaMessage || ctaLabel } : null,
     slug: o.slug,
     name: locale === "en" ? o.nameEn : o.nameAr,
     description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),

@@ -52,7 +52,8 @@ export function ProductGridSkeleton({ count = 10 }: { count?: number }) {
 /** القسم والمناسبة و«كل المنتجات» والبحث (نفس قالب ProductListing) */
 export function ListingSkeleton({ banner = true }: { banner?: boolean }) {
   return (
-    <Busy className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 py-10 md:px-6">
+    <Busy className={`mx-auto flex max-w-[1240px] flex-col gap-6 px-4 md:px-6 ${banner ? "pt-6 pb-10" : "py-10"}`}>
+      {banner ? <Skel className="h-4 w-56" /> : null}
       {banner ? (
         // صفحة المناسبة (D-170): الغلاف فوق العنوان على الجوال، وبجانبه في بطاقة على الكمبيوتر
         <div className="flex flex-col gap-6 md:grid md:grid-cols-2 md:items-center md:gap-8 md:rounded-2xl md:border md:border-line md:bg-card md:p-4">
