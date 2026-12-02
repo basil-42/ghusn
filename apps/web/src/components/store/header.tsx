@@ -59,6 +59,7 @@ export async function StoreHeader() {
             <div className="ms-auto flex shrink-0 items-center gap-0.5 md:ms-0">
               <Link
                 href="/track"
+                aria-label={t("track")}
                 className={`flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold hover:bg-muted ${PRESS}`}
               >
                 <Truck aria-hidden className="size-[18px]" strokeWidth={1.8} />

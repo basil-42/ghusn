@@ -129,12 +129,14 @@ export function HeroCarousel({
               </picture>
             ) : null}
             {showImage && fitMobile ? (
+              // للبانر الأول بلا تأجيل: تغطي الإطار كله فقد تكون هي «أكبر عنصر» (LCP) — ونفس ملف صورة الجوال
               // eslint-disable-next-line @next/next/no-img-element -- خلفية مموّهة من نفس صورة الجوال (لا تحسين مطلوب)
               <img
                 src={b.mobileSrc}
                 alt=""
                 aria-hidden
-                loading="lazy"
+                loading={i === 0 ? "eager" : "lazy"}
+                fetchPriority={i === 0 ? "high" : "low"}
                 decoding="async"
                 className="absolute inset-0 -z-30 size-full scale-110 object-cover opacity-60 blur-2xl md:hidden"
               />
@@ -181,7 +183,7 @@ export function HeroCarousel({
       {count > 1 ? (
         <>
           <div
-            className={`absolute start-5 bottom-4 z-10 flex gap-1.5 ${activeAtStart ? "md:start-9" : "md:start-auto md:end-9"}`}
+            className={`absolute start-3 bottom-4 z-10 flex ${activeAtStart ? "md:start-7" : "md:start-auto md:end-7"}`}
           >
             {banners.map((b, i) => (
               <button
@@ -190,7 +192,7 @@ export function HeroCarousel({
                 aria-label={labels.slide.replace("{n}", String(i + 1)).replace("{total}", String(count))}
                 aria-current={i === index}
                 onClick={() => go(i)}
-                className="group/dot flex h-6 items-center px-0.5"
+                className="group/dot flex h-6 min-w-6 items-center justify-center px-0.5"
               >
                 <span
                   className={`block h-2 rounded-full transition-all ${i === index ? "w-6 bg-ivory" : "w-2 bg-ivory/45 group-hover/dot:bg-ivory/70"}`}
