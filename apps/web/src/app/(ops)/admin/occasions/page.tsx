@@ -15,6 +15,7 @@ export default async function OccasionsPage() {
   await requirePermission({ category: ["update"] });
   const occasions = await listOccasionsForAdmin();
   const today = shopDay(new Date());
+  const missing = occasions.filter((o) => o.isActive && !o.imageKey).length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -22,6 +23,12 @@ export default async function OccasionsPage() {
         title="المناسبات"
         description="تظهر في المتجر في «تسوّق حسب المناسبة» إذا كان فيها منتج متوفر. اربطي المنتجات من صفحة كل منتج. بانر الموسم يظهر أعلى الرئيسية بين التاريخين (أول مناسبة بالترتيب إن تداخلت فترتان)."
       />
+      {missing ? (
+        <p className="rounded-xl border border-line bg-card px-4 py-3 text-sm">
+          <Badge variant="warning">{missing} بلا صورة</Badge>{" "}
+          <span className="text-muted-foreground">تظهر في المتجر برمز غصن حتى تُرفع صورتها.</span>
+        </p>
+      ) : null}
       <div className="grid gap-4 xl:grid-cols-2">
         {occasions.map((o) => (
           <Card key={o.id}>
@@ -29,6 +36,7 @@ export default async function OccasionsPage() {
               <CardTitle className="flex flex-wrap items-center gap-2">
                 {o.nameAr}
                 <Badge variant={o.isActive ? "success" : "default"}>{o.isActive ? "ظاهرة" : "متوقفة"}</Badge>
+                {o.imageKey ? null : <Badge variant="warning">بلا صورة</Badge>}
                 {isBannerDay(today, o.bannerStart || null, o.bannerEnd || null) ? (
                   <Badge variant="warning">البانر ظاهر الآن</Badge>
                 ) : null}
