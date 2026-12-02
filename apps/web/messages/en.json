@@ -57,7 +57,8 @@
     "sort": "Sort",
     "sortNewest": "Newest",
     "sortPriceAsc": "Price: low to high",
-    "sortPriceDesc": "Price: high to low"
+    "sortPriceDesc": "Price: high to low",
+    "gifts": "{count, plural, =0 {No gifts} one {1 gift} other {# gifts}}"
   },
   "product": {
     "from": "From",
@@ -310,7 +311,14 @@
     "deliveryNote": "Once your order is ready, the courier will contact you with the delivery fee before setting out; you pay it to them on delivery."
   },
   "occasion": {
-    "empty": "No products are available for this occasion right now."
+    "empty": "No products are available for this occasion right now.",
+    "breadcrumb": "Breadcrumb",
+    "home": "Home",
+    "occasions": "Occasions",
+    "others": "Other occasions",
+    "completeTitle": "Complete your gift",
+    "completeText": "Regular or premium wrapping, and a free gift card in your own words.",
+    "completeCta": "Design your gift"
   },
   "search": {
     "title": "Search",

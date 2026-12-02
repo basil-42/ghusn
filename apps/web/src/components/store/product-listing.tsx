@@ -22,7 +22,19 @@ export async function ProductListing({
   empty,
   cover = null,
   action = null,
+  countKey = "products",
+  breadcrumb = null,
+  headingExtra = null,
+  footer = null,
 }: {
+  /** كلمة العدد: «منتج» للأقسام والبحث، و«هدية» للمناسبات كما في الرئيسية (D-171) */
+  countKey?: "products" | "gifts";
+  /** مسار التنقل فوق الصفحة */
+  breadcrumb?: React.ReactNode;
+  /** عنصر إضافي تحت أزرار الترتيب (زر المناسبة الخاص) */
+  headingExtra?: React.ReactNode;
+  /** ما بعد شبكة المنتجات («أكمل هديتك»، «مناسبات أخرى») */
+  footer?: React.ReactNode;
   /** زر بجانب العنوان (المشاركة في صفحة المناسبة) */
   action?: React.ReactNode;
   /** غلاف 2:1 (صفحة المناسبة، D-102): 1200px، و2000px للشاشات الحادة (D-169). */
@@ -46,7 +58,7 @@ export async function ProductListing({
           {action}
         </div>
         {subtitle ? <p className="max-w-2xl text-muted-foreground">{subtitle}</p> : null}
-        <p className="text-muted-foreground">{t("products", { count: products.length })}</p>
+        <p className="text-muted-foreground">{t(countKey, { count: products.length })}</p>
       </div>
       {products.length > 1 ? (
         <nav aria-label={t("sort")} className="flex flex-wrap gap-1">
@@ -64,11 +76,13 @@ export async function ProductListing({
           ))}
         </nav>
       ) : null}
+      {headingExtra ? <div className={inCover ? "" : "w-full"}>{headingExtra}</div> : null}
     </header>
   );
 
   return (
-    <div className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 md:px-6 py-10">
+    <div className={`mx-auto flex max-w-[1240px] flex-col gap-6 px-4 md:px-6 ${breadcrumb ? "pt-6 pb-10" : "py-10"}`}>
+      {breadcrumb}
       {cover ? (
         // الغلاف (D-170): على الجوال صورة كاملة 2:1 فوق العنوان؛ على الكمبيوتر بطاقة واحدة — العنوان والوصف
         // والترتيب في نصف، والصورة كاملة 2:1 في النصف الآخر (بدل غلاف بعرض الصفحة كان كبيراً جداً، D-169)
@@ -100,6 +114,7 @@ export async function ProductListing({
       ) : (
         <p className="rounded-2xl border border-line bg-card p-6 text-muted-foreground">{empty}</p>
       )}
+      {footer}
     </div>
   );
 }
