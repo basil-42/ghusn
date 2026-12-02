@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { Analytics } from "@/components/store/analytics";
 import { StoreFooter } from "@/components/store/footer";
 import { CheckoutAware } from "@/components/store/checkout-aware";
 import { CheckoutFooter, CheckoutHeader } from "@/components/store/checkout-chrome";
 import { StoreHeader } from "@/components/store/header";
+import { NavProgress } from "@/components/store/nav-progress";
 import { routing } from "@/i18n/routing";
 import { fontVariables } from "@/lib/fonts";
 import { analyticsConfig } from "@/lib/analytics";
@@ -56,6 +58,9 @@ export default async function StoreLayout({
   return (
     <html lang={locale} dir={locale === "ar" ? "rtl" : "ltr"} className={fontVariables}>
       <body className="flex min-h-screen flex-col font-sans antialiased">
+        <Suspense fallback={null}>
+          <NavProgress />
+        </Suspense>
         <NextIntlClientProvider>
           <CheckoutAware checkout={<CheckoutHeader />}>
             <StoreHeader />

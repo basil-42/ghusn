@@ -74,7 +74,7 @@ curl -fsSL https://cdn.coollabs.io/coolify/install.sh | bash
 2. **Build Pack: Dockerfile** ← ⚠️ Coolify يكتشف `docker-compose.yml` ويختار **Docker Compose** تلقائياً — هذا خطأ (ذلك الملف لقاعدة البيانات المحلية على الماك فقط). غيّره إلى **Dockerfile**.
 3. **Ports Exposes:** `3000`.
 4. **Domains:** احذف النطاق المؤقت (`…sslip.io`) وأضف `https://ghusn.store` و`https://www.ghusn.store` (في 4.7 حقل لكل نطاق: البروتوكول `https` وحده والنطاق وحده). اختر **Redirect to non-www** حتى يتحوّل `www` إلى `ghusn.store`.
-5. **Advanced** ← تأكد أن **Auto Deploy** مفعّل (النشر تلقائياً عند كل دمج في `main`).
+5. **Advanced** ← **Auto Deploy** اختياري: مفعّل = ينشر عند كل دمج في `main`؛ مطفأ = تنشر أنت بـ **Redeploy** متى شئت (هذا ما نستخدمه أثناء التجربة).
 
 ### 7) متغيرات البيئة
 التطبيق ← **Environment Variables** (اترك «Build Variable» غير مفعّل).
@@ -134,7 +134,7 @@ openssl s_client -connect IP_الخادم:443 -servername www.ghusn.store </dev/
 
 1. أنا أفتح طلب الدمج، CI ينجح، وأنت تقول «ادمج».
 2. **إن كان في التحديث تغيير لقاعدة البيانات** (أذكره لك صراحة): Coolify ← `ghusn-db` ← Backups ← **Backup Now** قبل الدمج.
-3. بعد الدمج ينشر Coolify تلقائياً (أو اضغط **Redeploy**). الترحيلات تُطبَّق وحدها عند تشغيل النسخة الجديدة، والنسخة القديمة تبقى تخدم حتى تصبح الجديدة سليمة.
+3. بعد الدمج: التطبيق ← **Redeploy** (أو ينشر Coolify وحده إن كان Auto Deploy مفعّلاً). الترحيلات تُطبَّق وحدها عند تشغيل النسخة الجديدة، والنسخة القديمة تبقى تخدم حتى تصبح الجديدة سليمة.
 4. تحقق: الحالة **healthy**، و`/api/health`، وافتح الصفحة التي تغيّرت.
 
 **على الماك** يبقى التحديث كما هو (`git pull` ثم `pnpm install` و`pnpm db:migrate` عند الحاجة).

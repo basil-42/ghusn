@@ -2,6 +2,7 @@ import { dec } from "@ghusn/core";
 import { ArrowLeft, ArrowRight, CalendarHeart, Gift, Truck, Wallet, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import Image from "next/image";
+import { preload } from "react-dom";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { HeroCarousel } from "@/components/store/hero-carousel";
 import { Price } from "@/components/store/price";
@@ -42,6 +43,13 @@ export default async function StoreHome({ params }: { params: Promise<{ locale: 
     listStoreWrapTiers(locale),
     getStoreSettings(),
   ]);
+  // صورة البانر الأول هي أكبر عنصر على الشاشة (LCP): نُعلم المتصفح بها من رأس الصفحة بأولوية قصوى،
+  // كل جهاز بنسخته فقط — قبل أن يصل إلى مكوّن البانر نفسه (D-167)
+  const hero = banners[0];
+  if (hero) {
+    preload(hero.mobileSrc, { as: "image", fetchPriority: "high", media: "(max-width: 767px)" });
+    preload(hero.desktopSrc, { as: "image", fetchPriority: "high", media: "(min-width: 768px)" });
+  }
   // صف منتجات المناسبة أسفل الصفحة: الموسم الفعّال، وإلا أول مناسبة فيها منتجات
   const featured = season ?? occasions[0] ?? null;
   const dayLabel = (day: string) =>

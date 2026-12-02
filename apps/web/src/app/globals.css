@@ -10,7 +10,7 @@
   /* ألوان وظيفية للواجهة (ليست من ألوان الشعار) */
   --color-line: #e4ded1; /* حدود البطاقات والفواصل */
   --color-danger: #a4552f; /* رسائل الخطأ */
-  --color-warning: #8a6a2f; /* تنبيهات تحتاج انتباهاً (من الذهبي، أغمق للتباين) */
+  --color-warning: #84652b; /* تنبيهات تحتاج انتباهاً (من الذهبي، أغمق للتباين — 4.5:1 على العاجي والـ muted، D-167) */
 
   /* أسماء shadcn/ui الدلالية مربوطة بألوان الهوية — المكوّنات تستخدمها */
   --color-background: var(--color-ivory);
@@ -116,5 +116,47 @@ html[lang="en"] {
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+/* هياكل التحميل في المتجر (D-167): مربعات بلون «line» (أوضح من muted على العاجي) ولمعة هادئة تتوقف مع «تقليل الحركة» */
+.skel {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-line);
+}
+.skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-ivory) 70%, transparent),
+    transparent
+  );
+  transform: translateX(100%);
+  animation: skel-shine 1.4s ease-in-out infinite;
+}
+@keyframes skel-shine {
+  to {
+    transform: translateX(-100%);
+  }
+}
+/* شريط التنقل الذهبي أعلى الصفحة */
+@keyframes nav-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  60% {
+    transform: scaleX(0.7);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel::after {
+    animation: none;
   }
 }
