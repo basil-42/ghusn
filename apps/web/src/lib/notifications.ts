@@ -2,6 +2,7 @@ import { inQuietHours, isRinging, type NotificationPriority, type NotificationTy
 import { prisma, type NotificationType, type Prisma } from "@ghusn/db";
 import { ROLE_NAMES, roleCan } from "./auth/permissions";
 import { formatAmount } from "./format";
+import { navCounts } from "./nav-counts";
 
 /**
  * الإشعارات (D-109). كل حدث يُكتب بـ notify() داخل نفس المعاملة التي أنشأته (طلب، إشعار دفع) —
@@ -328,17 +329,16 @@ export const countUnread = (userId: string) => prisma.notificationRecipient.coun
 /** ما يحتاجه الجرس كل استطلاع: العدّاد، آخر الإشعارات، وعدّاد «طلبات المتجر» لمن تراها. */
 export async function notificationSummary(userId: string, role: unknown) {
   const now = new Date();
-  const [unread, items, pendingOrders, prefs] = await Promise.all([
+  const [unread, items, counts, prefs] = await Promise.all([
     countUnread(userId),
     listNotifications(userId, { take: 15, now }),
-    roleCan(role, { order: ["read"] })
-      ? prisma.order.count({ where: { status: { in: ["NEW", "PAYMENT_REVIEW"] } } })
-      : Promise.resolve(null),
+    // أرقام «يحتاج إجراء» على القائمة (D-172؛ كانت «طلبات المتجر» وحدها — D-109)
+    navCounts({ id: userId, role: typeof role === "string" ? role : null }),
     prisma.notificationPreference.findUnique({ where: { userId }, select: { quietStart: true, quietEnd: true } }),
   ]);
   // ساعات الهدوء تكتم نغمة «المهم» داخل النظام أيضاً؛ العاجل يرنّ دائماً
   const quiet = prefs ? inQuietHours(now, prefs.quietStart, prefs.quietEnd) : inQuietHours(now, "23:00", "08:00");
-  return { unread, items, pendingOrders, quiet, now: now.toISOString() };
+  return { unread, items, navCounts: counts, quiet, now: now.toISOString() };
 }
 
 export async function markNotificationsRead(userId: string, ids: string[] | "all"): Promise<void> {

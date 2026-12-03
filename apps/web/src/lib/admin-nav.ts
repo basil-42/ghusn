@@ -24,8 +24,6 @@ interface Section {
   icon: NavIcon;
   /** الصفحات بالترتيب؛ أكثر من صفحة = تبويبات */
   pages: Page[];
-  /** شارة عدد حيّة (يحدّثها الجرس) */
-  badge?: "orders";
   /** الاسم حين لا يرى الدور كل صفحات القسم (الموظفة: «المنتجات» بلا الأسعار) */
   partialLabel?: string;
 }
@@ -53,7 +51,6 @@ const GROUPS: Group[] = [
         key: "orders",
         label: "طلبات المتجر",
         icon: "orders",
-        badge: "orders",
         pages: [{ href: "/admin/orders", label: "طلبات المتجر", permission: { order: ["read"] } }],
       },
       {
@@ -84,6 +81,8 @@ const GROUPS: Group[] = [
         icon: "products",
         pages: [
           { href: "/admin/products", label: "المنتجات", permission: { product: ["read"] } },
+          // الأقسام هنا لا في «واجهة المتجر»: تحمل الهوامش وتخدم المحل والمتجر (D-172)
+          { href: "/admin/categories", label: "الأقسام", permission: { category: ["update"] } },
           { href: "/admin/pricing", label: "الأسعار", permission: { price: ["approve"] } },
           { href: "/admin/labels", label: "الملصقات", permission: { product: ["read"] } },
         ],
@@ -116,9 +115,9 @@ const GROUPS: Group[] = [
       },
       {
         key: "wallets",
-        label: "المال",
+        label: "الخزنة والمحافظ",
         icon: "wallets",
-        pages: [{ href: "/admin/wallets", label: "المال", permission: { wallet: ["update"] } }],
+        pages: [{ href: "/admin/wallets", label: "الخزنة والمحافظ", permission: { wallet: ["update"] } }],
       },
       {
         key: "rates",
@@ -160,7 +159,6 @@ const GROUPS: Group[] = [
           { href: "/admin/banners", label: "البانرات", permission: { settings: ["update"] } },
           { href: "/admin/occasions", label: "المناسبات", permission: { category: ["update"] } },
           { href: "/admin/wrapping", label: "التغليف", permission: { settings: ["update"] } },
-          { href: "/admin/categories", label: "الأقسام", permission: { category: ["update"] } },
         ],
       },
     ],
@@ -188,7 +186,6 @@ function visible(section: Section, role: unknown): NavSection | null {
     label: pages.length < section.pages.length && section.partialLabel ? section.partialLabel : section.label,
     icon: section.icon,
     href: first.href,
-    badge: section.badge,
     pages: pages.map(({ href, label }) => ({ href, label })),
   };
 }

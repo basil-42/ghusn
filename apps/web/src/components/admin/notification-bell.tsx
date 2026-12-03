@@ -28,7 +28,8 @@ import { formatRelative } from "@/lib/format";
 import type { NotificationItem } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import { markUrgentChimed, playChime, setMuted, sharedLastUrgent, unlockAudio, useMuted } from "./chime";
-import { setPendingOrders } from "./pending-orders";
+import type { NavCounts } from "@/lib/admin-nav-model";
+import { setNavCounts } from "./nav-counts";
 
 const POLL_MS = 30_000;
 
@@ -66,7 +67,7 @@ const TABS: { key: Tab; label: string }[] = [
 interface Summary {
   unread: number;
   items: NotificationItem[];
-  pendingOrders: number | null;
+  navCounts: NavCounts;
   quiet: boolean;
   now: string;
 }
@@ -133,7 +134,7 @@ export function NotificationBell() {
       return; // بلا اتصال: المحاولة التالية بعد 30 ثانية
     }
     setSummary(data);
-    setPendingOrders(data.pendingOrders);
+    setNavCounts(data.navCounts);
     const now = Date.now();
     // آخر رنّة في هذا التبويب أو غيره — التكرار كل دقيقة لا يتضاعف بتعدد التبويبات
     const shared = sharedLastUrgent();

@@ -18,12 +18,20 @@ export type NavIcon =
   | "store"
   | "settings";
 
+/** رقم «يحتاج إجراء» (D-172): العدد، وعاجل = أحمر، وflag = «!» بلا عدد (سعر الصرف) */
+export interface NavCount {
+  n: number;
+  urgent: boolean;
+  flag?: boolean;
+}
+/** المفتاح: مفتاح القسم (orders، sales…) أو مسار التبويب (/admin/pricing) */
+export type NavCounts = Record<string, NavCount>;
+
 export interface NavSection {
   key: string;
   label: string;
   icon: NavIcon;
   href: string;
-  badge?: "orders";
   /** الصفحات المسموحة (للتبويبات ولتحديد الرابط النشط) */
   pages: { href: string; label: string }[];
 }

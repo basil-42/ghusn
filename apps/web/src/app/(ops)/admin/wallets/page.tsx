@@ -17,7 +17,7 @@ import { NewWalletForm, OpeningForm, TransferForm } from "./forms";
 import { CountForm, MoneyMove } from "./money-move";
 import { PageHeader } from "@/components/admin/page-header";
 
-export const metadata: Metadata = { title: "المال | غصن" };
+export const metadata: Metadata = { title: "الخزنة والمحافظ | غصن" };
 
 export default async function WalletsPage() {
   await requirePermission({ wallet: ["update"] });
@@ -46,7 +46,7 @@ export default async function WalletsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="المال"
+        title="الخزنة والمحافظ"
         description="كل علبة بعملتها، ورصيدها من كل حركاتها بعد عدّها الأول. «حركة مال» لما يدخل من خارج المحل أو ينتقل بين العلب أو يُصحَّح بالعدّ."
       />
 

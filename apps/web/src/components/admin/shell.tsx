@@ -6,6 +6,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Contact,
+  ExternalLink,
   Landmark,
   LayoutDashboard,
   LogOut,
@@ -32,6 +33,7 @@ import {
   NAV_COOKIE,
   activeSection,
   bottomNav,
+  type NavCount,
   type NavIcon,
   type NavModel,
   type NavSection,
@@ -40,7 +42,7 @@ import {
 import { cn } from "@/lib/utils";
 import { GlobalSearch } from "./global-search";
 import { NotificationBell } from "./notification-bell";
-import { usePendingOrders } from "./pending-orders";
+import { sumCounts, useNavCounts } from "./nav-counts";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -130,6 +132,16 @@ export function AdminShell({
           <div className="flex flex-1 justify-end md:justify-start">
             <GlobalSearch quick={quick} />
           </div>
+          {/* «عرض المتجر» (D-172): يفتح المتجر في تبويب جديد لمعاينة التعديلات؛ على الجوال في القائمة */}
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener"
+            className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-muted sm:flex"
+          >
+            <ExternalLink aria-hidden className="size-4" />
+            عرض المتجر
+          </a>
           {quick.length ? <QuickMenu actions={quick} /> : null}
           <NotificationBell />
         </header>
@@ -142,6 +154,10 @@ export function AdminShell({
         </main>
         <BottomNav
           sections={bottomNav(nav)}
+          allKeys={[
+            ...nav.groups.flatMap((g) => g.sections.map((x) => x.key)),
+            ...(nav.footer ? [nav.footer.key] : []),
+          ]}
           current={current}
           onMore={() => {
             setDrawerPath(pathname);
@@ -210,6 +226,17 @@ function Sidebar({
             ))}
           </div>
         ))}
+        {onClose ? (
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener"
+            className="mt-2 flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ivory/85 hover:bg-ivory/10 sm:hidden"
+          >
+            <ExternalLink aria-hidden className="size-[1.15rem] shrink-0" />
+            عرض المتجر
+          </a>
+        ) : null}
       </nav>
 
       <div className="flex shrink-0 flex-col gap-0.5 border-t border-ivory/10 p-2.5">
@@ -267,8 +294,7 @@ function Sidebar({
 
 function NavLink({ section, active, collapsed }: { section: NavSection; active: boolean; collapsed: boolean }) {
   const Icon = ICONS[section.icon];
-  const pending = usePendingOrders();
-  const badge = section.badge === "orders" && pending ? pending : null;
+  const badge = useNavCounts()[section.key] ?? null;
   return (
     <Link
       href={section.href}
@@ -283,23 +309,30 @@ function NavLink({ section, active, collapsed }: { section: NavSection; active: 
     >
       <Icon aria-hidden className="size-[1.15rem] shrink-0" />
       {collapsed ? null : <span className="min-w-0 flex-1 truncate">{section.label}</span>}
-      {badge ? (
-        <span
-          className={cn(
-            "flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-bold text-forest tabular-nums",
-            collapsed && "absolute -top-1 start-1",
-          )}
-        >
-          <span className="sr-only">بانتظار المتابعة: </span>
-          {badge}
-        </span>
-      ) : null}
+      {badge ? <CountBadge count={badge} className={collapsed ? "absolute -top-1 start-1" : undefined} /> : null}
     </Link>
+  );
+}
+
+/** رقم «يحتاج إجراء» (D-172): ذهبي، وأحمر للعاجل، و«!» بلا عدد (سعر الصرف لم يُدخل اليوم). */
+function CountBadge({ count, className }: { count: NavCount; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums",
+        count.urgent ? "bg-danger text-ivory" : "bg-gold text-forest",
+        className,
+      )}
+    >
+      <span className="sr-only">{count.flag ? "يحتاج إجراء" : "بانتظار المتابعة: "}</span>
+      {count.flag ? "!" : count.n}
+    </span>
   );
 }
 
 /** تبويبات صفحات القسم الواحد (المنتجات · الأسعار · الملصقات…). */
 function SectionTabs({ section, pathname }: { section: NavSection; pathname: string }) {
+  const counts = useNavCounts();
   return (
     <nav
       aria-label={section.label}
@@ -317,7 +350,10 @@ function SectionTabs({ section, pathname }: { section: NavSection; pathname: str
               : "border-transparent font-semibold text-muted-foreground hover:text-foreground",
           )}
         >
-          {p.label}
+          <span className="flex items-center gap-1.5">
+            {p.label}
+            {counts[p.href] ? <CountBadge count={counts[p.href]!} /> : null}
+          </span>
         </Link>
       ))}
     </nav>
@@ -382,14 +418,22 @@ function QuickMenu({ actions }: { actions: QuickAction[] }) {
  */
 function BottomNav({
   sections,
+  allKeys,
   current,
   onMore,
 }: {
   sections: NavSection[];
+  /** كل أقسام القائمة: «المزيد» يجمع أرقام ما ليس في الشريط */
+  allKeys: string[];
   current: NavSection | null;
   onMore: () => void;
 }) {
-  const pending = usePendingOrders();
+  const counts = useNavCounts();
+  const shown = new Set(sections.map((s) => s.key));
+  const more = sumCounts(
+    counts,
+    allKeys.filter((k) => !shown.has(k)),
+  );
   const item = "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold";
   return (
     <nav
@@ -399,7 +443,7 @@ function BottomNav({
       {sections.map((s) => {
         const Icon = ICONS[s.icon];
         const active = current?.key === s.key;
-        const badge = s.badge === "orders" && pending ? pending : null;
+        const badge = counts[s.key] ?? null;
         return (
           <Link
             key={s.key}
@@ -411,12 +455,7 @@ function BottomNav({
               <Icon aria-hidden className="size-5" />
             </span>
             {s.label}
-            {badge ? (
-              <span className="absolute top-1 start-[calc(50%+6px)] flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-forest tabular-nums">
-                <span className="sr-only">بانتظار المتابعة: </span>
-                {badge}
-              </span>
-            ) : null}
+            {badge ? <CountBadge count={badge} className="absolute top-1 start-[calc(50%+6px)]" /> : null}
           </Link>
         );
       })}
@@ -425,6 +464,7 @@ function BottomNav({
           <Menu aria-hidden className="size-5" />
         </span>
         المزيد
+        {more ? <CountBadge count={more} className="absolute top-1 start-[calc(50%+6px)]" /> : null}
       </button>
     </nav>
   );
