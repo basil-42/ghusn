@@ -46,7 +46,7 @@ export default async function PrintLabelsPage({ searchParams }: { searchParams: 
           html, body { background: white !important; margin: 0; padding: 0; }
           .no-print { display: none !important; }
           .sheet { display: block !important; padding: 0 !important; gap: 0 !important; }
-          .label { border: 0 !important; margin: 0 !important; break-after: page; page-break-after: always; }
+          .label { border: 0 !important; margin: 0 !important; break-after: page; page-break-after: always; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .label:last-child { break-after: auto; page-break-after: auto; }
         }
       `}</style>
@@ -64,9 +64,19 @@ export default async function PrintLabelsPage({ searchParams }: { searchParams: 
             <p className="truncate text-center font-bold leading-tight" style={{ fontSize: "8.5pt" }}>
               {l.name}
             </p>
-            <p className="truncate text-center leading-tight" style={{ fontSize: "7pt" }}>
-              {l.variant ? `${l.variant} · ` : ""}
-              <bdi dir="ltr">{l.sku}</bdi>
+            {/* اللون أو الحجم بارز في مربع أسود (D-178): تتأكد البائعة بنظرة أن الملصقة على علبتها الصحيحة */}
+            <p className="flex items-center justify-center gap-1.5 leading-tight" style={{ fontSize: "7pt" }}>
+              {l.variant ? (
+                <span
+                  className="truncate rounded-[1mm] bg-black px-[1.5mm] font-bold text-white"
+                  style={{ fontSize: "9.5pt", maxWidth: "30mm" }}
+                >
+                  {l.variant}
+                </span>
+              ) : null}
+              <bdi dir="ltr" className="shrink-0">
+                {l.sku}
+              </bdi>
             </p>
             <div
               className="mt-[0.5mm] min-h-0 flex-1 [&>svg]:h-full [&>svg]:w-full"

@@ -1,6 +1,7 @@
 import {
   buildSearchText,
   checkBarcode,
+  sharedBarcodes,
   cleanOptions,
   formatSku,
   internalBarcode,
@@ -285,15 +286,81 @@ function checkVariants<T extends ProductInput["variants"][number]>(variants: T[]
   return variants.map((v, index) => {
     if (!v.barcode) return { ...cleanOptions(v), index };
     const check = checkBarcode(v.barcode);
-    if (!check.ok) {
-      throw new CatalogError(
-        check.reason === "CHECK_DIGIT"
-          ? `باركود المتغيّر رقم ${index + 1} غير صحيح — تأكدي من الأرقام.`
-          : `باركود المتغيّر رقم ${index + 1}: أرقام وحروف لاتينية فقط.`,
-      );
-    }
+    // كل أنواع الباركود مقبولة (D-178): رقم التحقق تنبيه في النموذج فقط، والصيغة وحدها تمنع
+    if (!check.ok) throw new CatalogError(`باركود المتغيّر رقم ${index + 1}: أرقام وحروف لاتينية فقط.`);
     return { ...cleanOptions(v), barcode: check.value, index };
   });
+}
+
+/** صنف تغيّر باركوده إلى باركود غصن لأن المصنع كرّر رقمه (D-178) — تُطبع ملصقات لمخزونه الموجود. */
+export interface Relabel {
+  variantId: string;
+  label: string;
+  qty: string;
+}
+
+/**
+ * باركود المصنع المكرر بين أصناف المنتج (D-178): نفس الرقم على صنفين في النموذج، أو على صنف محفوظ
+ * من قبل، أو رقم سُجّل مكرراً لهذا المنتج ← تُفرَّغ خاناته (فتأخذ باركود غصن) ويُعاد الرقم ليُمنع.
+ * رقم مكرر مسجّل لمنتج آخر ← خطأ واضح.
+ */
+async function splitSharedBarcodes<T extends { id?: string; barcode?: string | null }>(
+  tx: Tx,
+  productId: string | null,
+  variants: T[],
+  existing: { id: string; barcode: string }[] = [],
+): Promise<{ variants: T[]; shared: Set<string> }> {
+  const normalized = variants.map((v) => {
+    const check = v.barcode ? checkBarcode(v.barcode) : null;
+    return check?.ok ? { ...v, barcode: check.value } : v;
+  });
+  const shared = new Set(sharedBarcodes(normalized.map((v) => v.barcode)).keys());
+  for (const v of normalized) {
+    if (v.barcode && existing.some((e) => e.id !== v.id && e.barcode === v.barcode)) shared.add(v.barcode);
+  }
+  const codes = normalized.flatMap((v) => (v.barcode ? [v.barcode] : []));
+  const blocked = codes.length
+    ? await tx.sharedBarcode.findMany({
+        where: { code: { in: codes } },
+        include: { product: { select: { nameAr: true } } },
+      })
+    : [];
+  for (const b of blocked) {
+    if (b.productId !== productId) {
+      throw new CatalogError(
+        `«${b.code}» باركود مصنع مكرر بين ألوان «${b.product.nameAr}» — اتركي الخانة فارغة ليأخذ باركود غصن وملصقة.`,
+      );
+    }
+    shared.add(b.code);
+  }
+  return {
+    variants: normalized.map((v) => (v.barcode && shared.has(v.barcode) ? { ...v, barcode: null } : v)),
+    shared,
+  };
+}
+
+/** يسجّل الأرقام المكررة للمنتج، ويعطي أي صنف محفوظ يحملها باركود غصن (مع ملصقات بقدر مخزونه). */
+async function blockSharedBarcodes(tx: Tx, productId: string, shared: Set<string>): Promise<Relabel[]> {
+  if (shared.size === 0) return [];
+  for (const code of shared) {
+    await tx.sharedBarcode.upsert({ where: { code }, create: { code, productId }, update: {} });
+  }
+  const holders = await tx.productVariant.findMany({
+    where: { productId, barcode: { in: [...shared] } },
+    include: { product: { select: { nameAr: true } }, stockLevel: { select: { qty: true } } },
+  });
+  const relabel: Relabel[] = [];
+  for (const v of holders) {
+    await tx.productVariant.update({ where: { id: v.id }, data: { barcode: await nextInternalBarcode(tx) } });
+    if (v.deletedAt) continue;
+    const qty = v.stockLevel?.qty;
+    relabel.push({
+      variantId: v.id,
+      label: [v.product.nameAr, variantLabel(v)].filter(Boolean).join(" · "),
+      qty: qty && qty.gt(0) ? qty.toFixed(0) : "0",
+    });
+  }
+  return relabel;
 }
 
 // ---------- الكتابة ----------
@@ -381,7 +448,8 @@ function mapDbError(error: unknown): never {
 export async function createProduct(input: ProductInput, userId: string): Promise<string> {
   try {
     return await prisma.$transaction(async (tx) => {
-      const variants = checkVariants(await resolveVariantOptions(tx, input.variants));
+      const split = await splitSharedBarcodes(tx, null, await resolveVariantOptions(tx, input.variants));
+      const variants = checkVariants(split.variants);
       const product = await tx.product.create({ data: { ...productData(input), createdById: userId } });
       for (const v of variants) {
         await tx.productVariant.create({
@@ -400,6 +468,7 @@ export async function createProduct(input: ProductInput, userId: string): Promis
           },
         });
       }
+      await blockSharedBarcodes(tx, product.id, split.shared);
       if (input.occasionIds) await setProductOccasions(tx, product.id, input.occasionIds);
       await refreshSearchText(tx, product.id);
       return product.id;
@@ -472,15 +541,21 @@ export async function quickCreateProduct(
   }));
 }
 
-export async function updateProduct(id: string, input: ProductInput): Promise<void> {
+export async function updateProduct(id: string, input: ProductInput): Promise<{ relabel: Relabel[] }> {
   try {
-    await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
       const existing = await tx.product.findFirst({
         where: { id, deletedAt: null },
         include: { variants: { where: { deletedAt: null } } },
       });
       if (!existing) throw new CatalogError("المنتج غير موجود.");
-      const variants = checkVariants(await resolveVariantOptions(tx, input.variants, existing.variants));
+      const split = await splitSharedBarcodes(
+        tx,
+        id,
+        await resolveVariantOptions(tx, input.variants, existing.variants),
+        existing.variants,
+      );
+      const variants = checkVariants(split.variants);
       await tx.product.update({ where: { id }, data: productData(input) });
 
       const ownIds = new Set(existing.variants.map((v) => v.id));
@@ -525,8 +600,10 @@ export async function updateProduct(id: string, input: ProductInput): Promise<vo
           });
         }
       }
+      const relabel = await blockSharedBarcodes(tx, id, split.shared);
       if (input.occasionIds) await setProductOccasions(tx, id, input.occasionIds);
       await refreshSearchText(tx, id);
+      return { relabel };
     });
   } catch (error) {
     if (error instanceof CatalogError) throw error;

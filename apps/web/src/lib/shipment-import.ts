@@ -66,7 +66,7 @@ async function planFor(shipmentId: string, file: File) {
   const shipment = await prisma.shipment.findUnique({ where: { id: shipmentId }, include: { lines: true } });
   if (!shipment) throw new ShipmentError("الشحنة غير موجودة.");
   if (!isShipmentEditable(shipment.status)) throw new ShipmentError("الشحنة مغلقة ولا تُعدَّل.");
-  const [rows, categories, variants] = await Promise.all([
+  const [rows, categories, variants, shared] = await Promise.all([
     readRows(file),
     prisma.category.findMany({ where: { isActive: true }, select: { id: true, nameAr: true } }),
     prisma.productVariant.findMany({
@@ -80,6 +80,7 @@ async function planFor(shipmentId: string, file: File) {
         product: { select: { nameAr: true, categoryId: true } },
       },
     }),
+    prisma.sharedBarcode.findMany({ select: { code: true } }),
   ]);
   const plan = planShipmentImport({
     rows,
@@ -93,6 +94,7 @@ async function planFor(shipmentId: string, file: File) {
       volume: v.volume,
       barcode: v.barcode,
     })),
+    shared: shared.map((s) => s.code),
   });
   // صنف موجود أصلاً في بنود الشحنة
   const inShipment = new Set(shipment.lines.map((l) => l.variantId));

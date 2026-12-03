@@ -20,6 +20,11 @@ export function ProductSearchScan({ canCreate }: { canCreate: boolean }) {
     if (!r) return toast("تعذّر البحث — تحقّقي من الاتصال.");
     if (!r.ok) return toast(r.error);
     if (r.owner) return router.push(`/admin/products/${r.owner.productId}`);
+    if (r.shared) {
+      // باركود مكرر بين ألوان (D-178): يفتح المنتج نفسه
+      toast(`باركود مصنع مكرر بين ألوان «${r.shared.name}».`);
+      return router.push(`/admin/products/${r.shared.productId}`);
+    }
     if (canCreate) setMissing(r.code);
     else toast(`الباركود ${r.code} غير مسجّل لأي منتج.`);
   }

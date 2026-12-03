@@ -324,9 +324,10 @@ model Product {
   updatedAt     DateTime    @updatedAt
   deletedAt     DateTime?
 
-  variants  ProductVariant[]
-  images    ProductImage[]
-  occasions ProductOccasion[]
+  variants       ProductVariant[]
+  sharedBarcodes SharedBarcode[]
+  images         ProductImage[]
+  occasions      ProductOccasion[]
 
   @@index([categoryId])
   @@index([deletedAt])
@@ -374,6 +375,17 @@ model ProductVariant {
   @@index([colorValueId])
   @@index([sizeValueId])
   @@index([volumeValueId])
+}
+
+/// باركود مصنع مكرر بين أصناف منتج واحد (D-178): المصنع وضع نفس الرقم على لونين، فلا يميّز بينهما.
+/// أصنافه تأخذ باركود غصن وملصقات، والرقم نفسه لا يُباع به ولا يُسجَّل لصنف آخر.
+model SharedBarcode {
+  code      String   @id
+  product   Product  @relation(fields: [productId], references: [id])
+  productId String
+  createdAt DateTime @default(now())
+
+  @@index([productId])
 }
 
 enum OptionKind {

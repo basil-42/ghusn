@@ -89,6 +89,8 @@ export function planShipmentImport(input: {
   rows: readonly (readonly unknown[])[];
   categories: readonly ImportCategory[];
   existing: readonly ExistingVariant[];
+  /** باركودات مصنع مكررة بين ألوان (D-178): تُعامل كخانة فارغة فيُطابق الصنف باسمه وخياراته */
+  shared?: readonly string[];
 }): ImportPlan {
   const errors: ImportPlan["errors"] = [];
   const lines: ImportLine[] = [];
@@ -96,6 +98,8 @@ export function planShipmentImport(input: {
   const seenLine = new Map<string, number>();
   const categoryByName = new Map(input.categories.map((c) => [norm(c.name), c]));
   const byBarcode = new Map(input.existing.map((v) => [v.barcode, v]));
+  const sharedCodes = new Set(input.shared ?? []);
+  const barcodeProduct = new Map<string, string>();
   const byName = new Map(input.existing.map((v) => [`${norm(v.productName)}#${v.categoryId}#${optionsKey(v)}`, v]));
 
   const rows = input.rows.filter((r) => r.some((c) => clean(c) !== ""));
@@ -130,16 +134,26 @@ export function planShipmentImport(input: {
 
     let barcode: string | null = null;
     if (rawBarcode) {
+      // كل أنواع الباركود مقبولة (D-178): الصيغة وحدها تمنع
       const check = checkBarcode(toLatinDigits(rawBarcode));
-      if (!check.ok)
-        return fail(check.reason === "CHECK_DIGIT" ? "باركود المصنع غير صحيح." : "باركود المصنع: أرقام فقط.");
-      barcode = check.value;
+      if (!check.ok) return fail("باركود المصنع: أرقام وحروف لاتينية فقط.");
+      barcode = sharedCodes.has(check.value) ? null : check.value;
     }
 
     const label = [nameAr, options.volume, options.size, options.color].filter(Boolean).join(" · ");
-    const existing =
-      (barcode ? byBarcode.get(barcode) : undefined) ??
-      byName.get(`${norm(nameAr)}#${category.id}#${optionsKey(options)}`);
+    const byBarcodeHit = barcode ? byBarcode.get(barcode) : undefined;
+    // نفس المنتج بلون أو حجم آخر يحمل هذا الباركود ← المصنع كرّره (D-178)؛ يُضاف اللون من صفحة المنتج
+    if (
+      byBarcodeHit &&
+      norm(byBarcodeHit.productName) === norm(nameAr) &&
+      optionsKey(byBarcodeHit) !== optionsKey(options)
+    ) {
+      const other = [byBarcodeHit.volume, byBarcodeHit.size, byBarcodeHit.color].filter(Boolean).join(" · ");
+      return fail(
+        `الباركود مسجّل لـ «${other || nameAr}» — المصنع كرّره؟ أضيفي هذا الصنف من صفحة المنتج ليأخذ باركود غصن.`,
+      );
+    }
+    const existing = byBarcodeHit ?? byName.get(`${norm(nameAr)}#${category.id}#${optionsKey(options)}`);
 
     let lineKey: string;
     if (existing) {
@@ -160,7 +174,12 @@ export function planShipmentImport(input: {
       if (product.type !== type || product.unit !== unit || product.trackExpiry !== trackExpiry) {
         return fail(`«${nameAr}»: النوع والوحدة والصلاحية يجب أن تتطابق في كل صفوفه.`);
       }
-      if (barcode && product.variants.some((v) => v.barcode === barcode)) return fail("باركود مكرر في الملف.");
+      // نفس الباركود لصنفين من نفس المنتج: المصنع كرّره ← يأخذان باركود غصن عند الإنشاء (D-178).
+      // ولمنتجين مختلفين: خطأ في الملف
+      if (barcode && barcodeProduct.has(barcode) && barcodeProduct.get(barcode) !== productKey) {
+        return fail("باركود مكرر في الملف لمنتجين مختلفين.");
+      }
+      if (barcode) barcodeProduct.set(barcode, productKey);
       if (!product.variants.some((v) => v.key === variantKey)) {
         product.variants.push({ key: variantKey, ...options, barcode });
       }
