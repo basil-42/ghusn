@@ -159,7 +159,7 @@ export default async function TrendPage({ searchParams }: { searchParams: Promis
       </section>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm tabular-nums print:min-w-0">
             <thead className="bg-muted text-start text-xs text-muted-foreground">
               <tr>

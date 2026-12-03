@@ -122,7 +122,7 @@ export default async function WalletPage({
         {rows.length === 0 ? (
           <p className="text-muted-foreground">لا حركات.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-muted-foreground">
                 <tr className="border-b border-border text-start">
