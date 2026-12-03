@@ -56,10 +56,11 @@ export default async function ReceivePage({ params }: { params: Promise<{ id: st
           number={s.number}
           purchaseRate={s.purchaseRate}
           costs={costs.map((c) => ({ amount: c.amount, rateUsed: c.rateUsed }))}
-          lines={s.lines.map(({ id, label, sku, unit, trackExpiry, qty, unitPrice }) => ({
+          lines={s.lines.map(({ id, label, sku, barcode, unit, trackExpiry, qty, unitPrice }) => ({
             id,
             label,
             sku,
+            barcode,
             unit,
             trackExpiry,
             qty: plainNumber(qty),

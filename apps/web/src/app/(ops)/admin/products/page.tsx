@@ -18,6 +18,7 @@ import {
 } from "@/lib/catalog";
 import { imageUrl } from "@/lib/product-images";
 import { PageHeader } from "@/components/admin/page-header";
+import { ProductSearchScan } from "./search-scan";
 
 export const metadata: Metadata = { title: "المنتجات | غصن" };
 
@@ -72,7 +73,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
       ) : null}
 
       <form className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_14rem_auto]" role="search">
-        <Input name="q" defaultValue={q} placeholder="ابحثي بالاسم أو الباركود أو SKU" aria-label="بحث" />
+        <div className="flex gap-2">
+          <Input
+            name="q"
+            defaultValue={q}
+            placeholder="ابحثي بالاسم أو الباركود أو SKU"
+            aria-label="بحث"
+            className="min-w-0 flex-1"
+          />
+          <ProductSearchScan canCreate={canCreate} />
+        </div>
         {incomplete ? <input type="hidden" name="incomplete" value="1" /> : null}
         <NativeSelect name="category" defaultValue={category} aria-label="القسم">
           <option value="">كل الأقسام</option>

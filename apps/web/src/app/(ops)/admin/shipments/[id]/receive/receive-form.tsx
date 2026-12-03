@@ -2,7 +2,9 @@
 
 import { dec, plainNumber, planReceipt, toLatinDigits, type ReceiptLine } from "@ghusn/core";
 import { PackageCheck } from "lucide-react";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { ScanButton } from "@/components/admin/scan-button";
+import { toast } from "@/components/ui/toast";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -14,6 +16,7 @@ export type ReceiveLine = {
   id: string;
   label: string;
   sku: string;
+  barcode: string | null;
   unit: string;
   trackExpiry: boolean;
   qty: string;
@@ -53,6 +56,21 @@ export function ReceiveForm({
   const [rows, setRows] = useState<Record<string, Row>>(() =>
     Object.fromEntries(lines.map((l) => [l.id, { receivedQty: l.qty, damagedQty: "0", expiresAt: "" }])),
   );
+
+  // مسح باركود (D-175): يقفز إلى بند الصنف ويبرزه ويضع المؤشر في «السليم المستلم» للتعديل
+  const qtyInputs = useRef(new Map<string, HTMLInputElement>());
+  const [found, setFound] = useState<string | null>(null);
+  function locate(code: string) {
+    const c = code.trim().toUpperCase();
+    const line = lines.find((l) => l.barcode?.toUpperCase() === c || l.sku.toUpperCase() === c);
+    if (!line) return toast(`الباركود ${code} ليس في هذه الشحنة.`);
+    setFound(line.id);
+    const input = qtyInputs.current.get(line.id);
+    input?.scrollIntoView({ behavior: "smooth", block: "center" });
+    input?.focus({ preventScroll: true });
+    input?.select();
+    window.setTimeout(() => setFound((f) => (f === line.id ? null : f)), 2500);
+  }
 
   const update = (lineId: string, patch: Partial<Row>) =>
     setRows((rs) => ({ ...rs, [lineId]: { ...rs[lineId]!, ...patch } }));
@@ -125,13 +143,24 @@ export function ReceiveForm({
   return (
     <div className="flex flex-col gap-4">
       {state.error ? <Alert variant="destructive">{state.error}</Alert> : null}
+      {lines.some((l) => l.barcode) ? (
+        <div className="flex items-center gap-3 rounded-xl border border-dashed border-border p-3">
+          <ScanButton onCode={locate} label="مسح" title="مسح باركود صنف للوصول إلى بنده" />
+          <p className="text-sm text-muted-foreground">امسحي باركود الصنف للانتقال إلى بنده مباشرة.</p>
+        </div>
+      ) : null}
       <ul className="flex flex-col gap-3">
         {lines.map((l) => {
           const r = rows[l.id]!;
           const p = preview.plan?.get(l.id);
           const unit = UNIT_LABEL[l.unit] ?? l.unit;
           return (
-            <li key={l.id} className="flex flex-col gap-3 rounded-xl border border-border p-3">
+            <li
+              key={l.id}
+              className={`flex flex-col gap-3 rounded-xl border p-3 transition-colors ${
+                found === l.id ? "border-gold bg-sand/25" : "border-border"
+              }`}
+            >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold">{l.label}</p>
@@ -148,6 +177,10 @@ export function ReceiveForm({
                 <label className="flex min-w-0 flex-col gap-1">
                   <span className="text-xs font-semibold">السليم المستلم</span>
                   <Input
+                    ref={(el) => {
+                      if (el) qtyInputs.current.set(l.id, el);
+                      else qtyInputs.current.delete(l.id);
+                    }}
                     value={r.receivedQty}
                     inputMode="decimal"
                     dir="ltr"

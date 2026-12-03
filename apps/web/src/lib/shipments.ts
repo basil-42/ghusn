@@ -98,6 +98,7 @@ export async function getShipment(id: string) {
             select: {
               id: true,
               sku: true,
+              barcode: true,
               size: true,
               color: true,
               volume: true,
@@ -120,6 +121,7 @@ export async function getShipment(id: string) {
     variantId: l.variantId,
     label: [l.variant.product.nameAr, variantLabel(l.variant)].filter(Boolean).join(" · "),
     sku: l.variant.sku,
+    barcode: l.variant.barcode,
     unit: l.variant.product.unit,
     trackExpiry: l.variant.product.trackExpiry,
     qty: l.qty.toString(),
