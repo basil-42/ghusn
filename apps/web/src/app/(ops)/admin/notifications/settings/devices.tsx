@@ -3,7 +3,7 @@
 import { Monitor, Smartphone, Volume2, VolumeX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { playChime, setMuted, unlockAudio, useMuted } from "@/components/admin/chime";
+import { playChime, setMuted, unlockAudio, useAudioReady, useMuted } from "@/components/admin/chime";
 import { currentEndpoint, disablePush, enablePush, pushState, type PushState } from "@/components/admin/push-client";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
@@ -137,12 +137,29 @@ export function Devices({ devices, publicKey }: { devices: Device[]; publicKey: 
 /** صوت التنبيه داخل النظام — إعداد لهذا الجهاز. */
 export function SoundCard() {
   const muted = useMuted();
+  const ready = useAudioReady();
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
       <h2 className="text-lg font-bold">صوت التنبيه داخل النظام</h2>
       <p className="text-sm leading-relaxed text-muted-foreground">
         العاجل نغمتان تتكرران كل دقيقة حتى 5 مرات ما لم يُفتح الطلب؛ المهم نغمة واحدة؛ العادي بلا صوت. الإعداد لهذا
         الجهاز.
+      </p>
+      {/* حالة الصوت هنا فقط — لا تنبيه في الصفحات (D-174) */}
+      <p
+        role="status"
+        className={`flex items-center gap-2 text-sm font-semibold ${muted ? "text-muted-foreground" : ready ? "text-forest" : "text-warning"}`}
+      >
+        {muted ? <VolumeX aria-hidden className="size-4" /> : <Volume2 aria-hidden className="size-4" />}
+        {muted
+          ? "الصوت مكتوم في هذا الجهاز."
+          : ready
+            ? "الصوت يعمل في هذا الجهاز."
+            : "الصوت متوقف حتى أول ضغطة في الصفحة."}
+      </p>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        المتصفح يوقف الصوت بعد كل فتح أو تحديث للنظام، وأول ضغطة في أي مكان تفعّله تلقائياً. لتنبيه أكيد حتى والجوال
+        مغلق، فعّلي إشعارات الجوال من الأعلى.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => setMuted(!muted)}>

@@ -27,7 +27,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelative } from "@/lib/format";
 import type { NotificationItem } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
-import { markUrgentChimed, playChime, setMuted, sharedLastUrgent, unlockAudio, useAudioReady, useMuted } from "./chime";
+import { markUrgentChimed, playChime, setMuted, sharedLastUrgent, unlockAudio, useMuted } from "./chime";
 import type { NavCounts } from "@/lib/admin-nav-model";
 import { setNavCounts } from "./nav-counts";
 
@@ -119,16 +119,6 @@ export function NotificationBell() {
   const [tab, setTab] = useState<Tab>("all");
   const [toast, setToast] = useState<NotificationItem | null>(null);
   const muted = useMuted();
-  const soundReady = useAudioReady();
-  const lastTest = useRef(0);
-  // زر «فعّلي الصوت»: يفتح الصوت ويُسمع نغمة تجربة مرة واحدة (اللمس والضغط قد يصلان معاً)
-  const enableSound = () => {
-    unlockAudio();
-    const now = Date.now();
-    if (now - lastTest.current < 1000) return;
-    lastTest.current = now;
-    setTimeout(() => playChime("important", true), 80);
-  };
   const seen = useRef(new Set<string>());
   const lastUrgentAt = useRef<number | null>(null);
   const firstPoll = useRef(true);
@@ -229,23 +219,6 @@ export function NotificationBell() {
 
   return (
     <div ref={root} className="relative flex items-center gap-1.5">
-      {/* المتصفح يوقف الصوت بعد كل فتح أو تحديث للصفحة حتى أول ضغطة: ننبّه بدل أن تفوت الرنّة بصمت */}
-      {!muted && !soundReady ? (
-        <button
-          type="button"
-          // عند لمس الإصبع لا عند رفعه: تفعيل الصوت يُخفي الزر قبل أن تكتمل الضغطة (click)؛ وclick للوحة المفاتيح
-          onPointerDown={enableSound}
-          onClick={enableSound}
-          aria-label="الصوت متوقف — اضغطي لتفعيل صوت التنبيهات"
-          title="الصوت متوقف — اضغطي لتفعيله"
-          className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-gold bg-gold/15 px-3 text-sm font-semibold text-warning motion-safe:animate-pulse"
-        >
-          <VolumeX aria-hidden className="size-4" />
-          <span aria-hidden className="hidden lg:inline">
-            فعّلي الصوت
-          </span>
-        </button>
-      ) : null}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
