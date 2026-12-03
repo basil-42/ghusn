@@ -25,7 +25,13 @@ import { getMeta, nextLocalNumber, pendingCount, posDb, searchCatalog } from "@/
 import { usePosSync } from "@/lib/pos-offline/use-pos-sync";
 import type { ReceiptSettings } from "@/lib/settings";
 import { ScanButton, type ScanFeedback } from "@/components/admin/scan-button";
-import { createSaleAction, findItemsAction, lookupCustomerAction, type CustomerCard } from "./actions";
+import {
+  sharedBarcodeMessageAction,
+  createSaleAction,
+  findItemsAction,
+  lookupCustomerAction,
+  type CustomerCard,
+} from "./actions";
 
 type Mode = "amount" | "percent";
 type CartLine = PosItem & { qty: string; discountMode: Mode; discount: string };
@@ -122,13 +128,19 @@ export function PosTerminal({
     return items;
   }
 
+  // باركود مصنع مكرر بين ألوان (D-178) يُشرح بدل «لا يوجد» (يحتاج اتصالاً؛ دونه الرسالة العامة)
+  async function notFoundText(code: string) {
+    const shared = navigator.onLine ? await sharedBarcodeMessageAction(code).catch(() => null) : null;
+    return shared ?? `لا يوجد صنف بـ «${code}».`;
+  }
+
   function scan() {
     const q = query.trim();
     if (!q) return;
     startTransition(async () => {
       const items = await lookup(q);
       if (items.length === 1 && items[0]) add(items[0]);
-      else if (items.length === 0) setMessage({ kind: "error", text: `لا يوجد صنف بـ «${q}».` });
+      else if (items.length === 0) setMessage({ kind: "error", text: await notFoundText(q) });
       else setChoices(items);
     });
   }
@@ -138,7 +150,7 @@ export function PosTerminal({
     const items = await lookup(code);
     const exact = items.length === 1 ? items[0] : items.find((i) => i.barcode === code);
     if (!exact) {
-      const text = items.length ? `«${code}» يطابق أكثر من صنف — اختاريه بالبحث.` : `لا يوجد صنف بـ «${code}».`;
+      const text = items.length ? `«${code}» يطابق أكثر من صنف — اختاريه بالبحث.` : await notFoundText(code);
       setMessage({ kind: "error", text });
       return { text, error: true };
     }

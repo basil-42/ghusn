@@ -86,3 +86,44 @@ describe("planShipmentImport (D-85)", () => {
     expect(plan(big).errors[0]?.message).toContain("500");
   });
 });
+
+describe("planShipmentImport — barcodes (D-178)", () => {
+  it("accepts any barcode type, including a 12-digit Code 128 with a non-GTIN check digit", () => {
+    const p = plan([row("عطر جديد", "عطور نسائية", "", "", "", "", "", "974000346513", "", 3, 40)]);
+    expect(p.errors).toEqual([]);
+    expect(p.newProducts[0]?.variants[0]?.barcode).toBe("974000346513");
+  });
+
+  it("keeps a factory barcode repeated across colours of one new product (they get Ghusn barcodes on create)", () => {
+    const p = plan([
+      row("أحمر شفاه", "عطور نسائية", "", "", "", "", "أحمر", "6281234567895", "", 6, 20),
+      row("أحمر شفاه", "عطور نسائية", "", "", "", "", "وردي", "6281234567895", "", 4, 20),
+    ]);
+    expect(p.errors).toEqual([]);
+    expect(p.newProducts[0]?.variants.map((v) => v.barcode)).toEqual(["6281234567895", "6281234567895"]);
+  });
+
+  it("rejects the same barcode on two different products in the file", () => {
+    const p = plan([
+      row("منتج أ", "عطور نسائية", "", "", "", "", "", "6281234567895", "", 1, 10),
+      row("منتج ب", "عطور نسائية", "", "", "", "", "", "6281234567895", "", 1, 10),
+    ]);
+    expect(p.errors.map((e) => e.row)).toEqual([3]);
+  });
+
+  it("refuses a row whose barcode belongs to another colour of the same existing product", () => {
+    const p = plan([row("عطر ورد طائفي", "عطور نسائية", "", "", "100ml", "", "", "2000000000015", "", 2, 90)]);
+    expect(p.errors[0]?.message).toContain("المصنع كرّره");
+  });
+
+  it("treats a known shared barcode as empty so the row matches by name and options", () => {
+    const p = planShipmentImport({
+      rows: [row("عطر ورد طائفي", "عطور نسائية", "", "", "50ml", "", "", "6280000000017", "", 5, 90)],
+      categories,
+      existing,
+      shared: ["6280000000017"],
+    });
+    expect(p.errors).toEqual([]);
+    expect(p.lines[0]?.variantId).toBe("v-rose");
+  });
+});

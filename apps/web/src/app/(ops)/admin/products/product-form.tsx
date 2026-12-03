@@ -1,6 +1,6 @@
 "use client";
 
-import { plainNumber, type OptionValueKind } from "@ghusn/core";
+import { isInternalBarcode as isInternal, plainNumber, type OptionValueKind } from "@ghusn/core";
 import { CircleCheck, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, useTransition } from "react";
@@ -102,6 +102,20 @@ export function ProductForm({
           : { volumeId: v?.id ?? null, volume: v?.nameAr ?? null },
     );
 
+  // نفس الباركود على صنف آخر في النموذج ← المصنع كرّره (D-178)
+  const optionsName = (v: Variant) => [v.volume, v.color, v.size].filter(Boolean).join(" · ") || "صنف آخر";
+  const sameBarcodeIn = (v: Variant): string | null => {
+    const code = v.barcode?.trim();
+    if (!code) return null;
+    const other = variants.find((o) => o.key !== v.key && (o.barcode?.trim() === code || o.currentBarcode === code));
+    return other ? optionsName(other) : null;
+  };
+  // منتج بعدة أصناف فيه خانات فارغة وأخرى ممسوحة — تذكير اللحظة الوحيدة المهمة (D-178)
+  const blankAmongScanned =
+    multi &&
+    variants.some((v) => !v.barcode && !v.currentBarcode) &&
+    variants.some((v) => v.barcode || (v.currentBarcode && !isInternal(v.currentBarcode)));
+
   const setVariant = (key: string, patch: Partial<Variant>) =>
     setVariants((vs) => vs.map((v) => (v.key === key ? { ...v, ...patch } : v)));
 
@@ -142,6 +156,7 @@ export function ProductForm({
     <form onSubmit={submit} className="flex flex-col gap-6">
       {state.error ? <Alert variant="destructive">{state.error}</Alert> : null}
       {state.success || (notice && !state.error) ? <Alert variant="success">{state.success ?? notice}</Alert> : null}
+      {state.relabel?.length ? <RelabelNotice items={state.relabel} /> : null}
 
       <fieldset disabled={!canEdit || pending} className="contents">
         <section className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2">
@@ -357,8 +372,10 @@ export function ProductForm({
               <BarcodeField
                 id={`barcode-${v.key}`}
                 productId={productId}
+                variantId={v.id ?? null}
                 value={v.barcode}
                 current={v.currentBarcode}
+                formDup={multi ? sameBarcodeIn(v) : null}
                 onChange={(x) => setVariant(v.key, { barcode: x })}
                 className={multi ? "" : "sm:col-span-2"}
               />
@@ -377,6 +394,12 @@ export function ProductForm({
             </div>
           ))}
 
+          {blankAmongScanned ? (
+            <p className="rounded-xl bg-sand/25 px-3 py-2 text-sm">
+              الأصناف التي تركتِ باركودها فارغاً ستأخذ باركود غصن وملصقة — تأكدي أن علبها بلا باركود فعلاً (اضغطي «مسح»
+              أولاً).
+            </p>
+          ) : null}
           {multi ? (
             <Button type="button" variant="outline" onClick={() => setVariants((vs) => [...vs, newVariant()])}>
               <Plus aria-hidden /> إضافة متغيّر
@@ -430,18 +453,24 @@ type BarcodeCheck = { state: "idle" | "checking" } | { state: "done"; result: Ba
 function BarcodeField({
   id,
   productId,
+  variantId,
   value,
   current,
+  formDup,
   onChange,
   className,
 }: {
   id: string;
   productId: string | null;
+  variantId: string | null;
   value: string | null | undefined;
   current?: string;
+  /** صنف آخر في النموذج بنفس الباركود (D-178) */
+  formDup: string | null;
   onChange: (v: string | null) => void;
   className?: string;
 }) {
+  const [scanned, setScanned] = useState(false);
   const [check, setCheck] = useState<BarcodeCheck>({ state: "idle" });
   const [dup, setDup] = useState<BarcodeOwner | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -454,7 +483,7 @@ function BarcodeField({
       return;
     }
     setCheck({ state: "checking" });
-    const result = await checkBarcodeAction(code, productId).catch((): BarcodeCheckResult => ({
+    const result = await checkBarcodeAction(code, productId, variantId).catch((): BarcodeCheckResult => ({
       ok: false,
       error: "تعذّر الفحص — تحقّقي من الاتصال.",
     }));
@@ -478,6 +507,7 @@ function BarcodeField({
           value={value ?? ""}
           onChange={(e) => {
             onChange(e.target.value || null);
+            setScanned(false);
             setCheck({ state: "idle" });
           }}
           onBlur={(e) => void verify(e.target.value)}
@@ -490,6 +520,7 @@ function BarcodeField({
           label="مسح"
           onCode={(code) => {
             onChange(code);
+            setScanned(true);
             void verify(code);
           }}
           onManual={() => input.current?.focus()}
@@ -497,12 +528,25 @@ function BarcodeField({
       </div>
       {check.state === "checking" ? (
         <span className="text-xs text-muted-foreground">جارٍ الفحص…</span>
+      ) : formDup || (result?.ok && (result.sibling || result.shared?.sameProduct)) ? (
+        // المصنع كرّر الباركود بين أصناف هذا المنتج (D-178)
+        <span className="text-xs font-semibold text-gold">
+          نفس باركود «{formDup ?? (result?.ok && result.sibling ? result.sibling.variant : "صنف آخر")}» — المصنع كرّره،
+          فسيأخذ الصنفان باركود غصن وملصقات عند الحفظ.
+        </span>
+      ) : result?.ok && result.shared ? (
+        <span className="text-xs font-semibold text-destructive">
+          باركود مصنع مكرر بين ألوان «{result.shared.name}» — اتركي الخانة فارغة ليأخذ باركود غصن.
+        </span>
       ) : result && !result.ok ? (
         <span className="text-xs font-semibold text-destructive">{result.error}</span>
       ) : result?.ok && result.owner ? (
         <span className="text-xs font-semibold text-destructive">
           مسجّل لـ «{result.owner.name}» — لا يمكن استخدامه مرة أخرى.
         </span>
+      ) : result?.ok && result.checkDigitMismatch && !scanned ? (
+        // تنبيه لا منع: قد يكون خطأ كتابة، أو باركوداً من نوع آخر بنفس الطول
+        <span className="text-xs font-semibold text-gold">تأكدي أن الرقم مكتوب كما على العلبة تماماً.</span>
       ) : result?.ok ? (
         <span className="flex items-center gap-1 text-xs font-semibold text-forest">
           <CircleCheck aria-hidden className="size-3.5" />
@@ -542,5 +586,33 @@ function BarcodeField({
         }}
       />
     </div>
+  );
+}
+
+/**
+ * بعد الحفظ (D-178): أصناف محفوظة صار لها باركود غصن لأن المصنع كرّر رقمها — ملصقات بقدر مخزونها
+ * تُلصق فوق باركود المصنع.
+ */
+function RelabelNotice({ items }: { items: { variantId: string; label: string; qty: string }[] }) {
+  const toPrint = items.filter((i) => Number(i.qty) > 0);
+  const href = `/print/labels?items=${toPrint.map((i) => `${i.variantId}:${i.qty}`).join(",")}`;
+  return (
+    <Alert>
+      <div className="flex flex-col gap-2">
+        <p className="font-semibold">المصنع كرّر الباركود — صار لهذه الأصناف باركود غصن:</p>
+        <ul className="list-inside list-disc text-sm">
+          {items.map((i) => (
+            <li key={i.variantId}>
+              {i.label} — {Number(i.qty) > 0 ? `${plainNumber(i.qty)} ملصقة للمخزون الموجود` : "لا مخزون الآن"}
+            </li>
+          ))}
+        </ul>
+        {toPrint.length ? (
+          <a href={href} target="_blank" rel="noreferrer" className="self-start font-semibold underline">
+            طباعة الملصقات والصقيها فوق باركود المصنع
+          </a>
+        ) : null}
+      </div>
+    </Alert>
   );
 }

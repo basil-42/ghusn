@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth/session";
+import { findSharedBarcode } from "@/lib/barcode-lookup";
 import { flash } from "@/lib/flash";
 import { customerCardByPhone } from "@/lib/customers";
 import { saleSchema } from "@/lib/sale-schema";
@@ -105,6 +106,15 @@ export async function lookupCustomerAction(phoneInput: string): Promise<Customer
 export async function findItemsAction(query: string) {
   await requirePermission({ pos: ["sell"] });
   return findPosItems(String(query).slice(0, 80));
+}
+
+/** باركود مصنع مكرر بين ألوان (D-178): لا يُباع به — نص الرسالة للبائعة، أو null. */
+export async function sharedBarcodeMessageAction(code: string): Promise<string | null> {
+  await requirePermission({ pos: ["sell"] });
+  const shared = await findSharedBarcode(String(code).trim().slice(0, 64));
+  return shared
+    ? `«${String(code).trim()}» باركود مصنع مكرر بين ألوان «${shared.name}» — امسحي ملصقة غصن على العلبة.`
+    : null;
 }
 
 export type SaleResult = { ok: true; id: string } | { error: string };

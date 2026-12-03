@@ -36,15 +36,39 @@ export function isInternalBarcode(code: string): boolean {
   return code.length === 13 && code.startsWith(INTERNAL_BARCODE_PREFIX) && isValidGtin(code);
 }
 
-export type BarcodeCheck = { ok: true; value: string } | { ok: false; reason: "FORMAT" | "CHECK_DIGIT" };
+export type BarcodeCheck =
+  | {
+      ok: true;
+      value: string;
+      /**
+       * طول EAN/UPC (8/12/13/14 رقماً) ورقم التحقق لا يطابق (D-178): تنبيه لا منع — قد يكون خطأ كتابة، أو
+       * باركوداً من نوع آخر بنفس الطول (Code 128) وهو صحيح كما طبعه المصنع.
+       */
+      checkDigitMismatch?: true;
+    }
+  | { ok: false; reason: "FORMAT" };
 
 /**
- * يتحقق من باركود مصنع يُكتب أو يُمسح: أرقام وحروف لاتينية (4–32).
- * الأطوال القياسية (8/12/13/14 رقماً) يُفحص رقم تحققها لاكتشاف أخطاء الكتابة.
+ * يتحقق من باركود مصنع يُكتب أو يُمسح: أرقام وحروف لاتينية (4–32). كل الأنواع مقبولة (D-178)؛
+ * الأطوال القياسية التي لا يطابق رقم تحققها تُعلَّم للتنبيه فقط.
  */
 export function checkBarcode(input: string): BarcodeCheck {
   const value = input.trim().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
   if (!/^[A-Za-z0-9-]{4,32}$/.test(value)) return { ok: false, reason: "FORMAT" };
-  if (/^(\d{8}|\d{12,14})$/.test(value) && !isValidGtin(value)) return { ok: false, reason: "CHECK_DIGIT" };
+  if (/^(\d{8}|\d{12,14})$/.test(value) && !isValidGtin(value)) return { ok: true, value, checkDigitMismatch: true };
   return { ok: true, value };
+}
+
+/**
+ * باركود المصنع المكرر بين أصناف منتج واحد (D-178): المصنع وضع نفس الرقم على لونين ← لا يميّز بينهما.
+ * يعيد الأرقام المكررة وفهارس أصنافها؛ هذه الأصناف تأخذ باركود غصن ويُمنع الرقم في البيع.
+ */
+export function sharedBarcodes(barcodes: readonly (string | null | undefined)[]): Map<string, number[]> {
+  const byCode = new Map<string, number[]>();
+  barcodes.forEach((b, i) => {
+    const code = b?.trim();
+    if (!code) return;
+    byCode.set(code, [...(byCode.get(code) ?? []), i]);
+  });
+  return new Map([...byCode].filter(([, idx]) => idx.length > 1));
 }
