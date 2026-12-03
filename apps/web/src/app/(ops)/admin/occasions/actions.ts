@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth/session";
+import { isOccasionIcon, type OccasionIconKey } from "@/lib/occasion-icons";
 import { OccasionError, saveOccasion } from "@/lib/occasions";
 
 export type FormState = { error?: string; success?: string };
@@ -56,6 +57,7 @@ export async function saveOccasionAction(_prev: FormState, formData: FormData): 
       bannerStart: parsed.data.bannerStart || null,
       bannerEnd: parsed.data.bannerEnd || null,
       isActive: formData.get("isActive") === "on",
+      icon: isOccasionIcon(formData.get("icon")) ? (formData.get("icon") as OccasionIconKey) : null,
       image: image instanceof File ? image : null,
       removeImage: formData.get("removeImage") === "on",
       cover: cover instanceof File ? cover : null,

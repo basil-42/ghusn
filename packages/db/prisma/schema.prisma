@@ -1505,6 +1505,8 @@ model Occasion {
   nameEn        String
   descriptionAr String?
   descriptionEn String?
+  // أيقونة الدائرة حين لا توجد صورة (D-178): اسم من OCCASION_ICONS؛ null = تُستنتج من الاسم
+  icon          String?           @db.VarChar(20)
   /// الأيقونة: صورة مربعة لدوائر «تسوّق حسب المناسبة»
   imageKey      String?
   /// الغلاف: صورة عريضة 2:1 لبطاقة الموسم وأعلى صفحة المناسبة (D-102)

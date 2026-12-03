@@ -1,6 +1,7 @@
 import { occasionSlug, shopDay, shopDayStart } from "@ghusn/core";
 import { Prisma, prisma } from "@ghusn/db";
 import { refreshSearchText } from "./catalog";
+import { occasionIconFor, type OccasionIconKey } from "./occasion-icons";
 import { ImageError, savePublicImage } from "./product-images";
 
 /**
@@ -27,6 +28,7 @@ export async function listOccasionsForAdmin() {
     descriptionEn: o.descriptionEn ?? "",
     imageKey: o.imageKey,
     coverKey: o.coverKey,
+    icon: occasionIconFor(o),
     ctaAr: o.ctaAr ?? "",
     ctaEn: o.ctaEn ?? "",
     ctaMessage: o.ctaMessage ?? "",
@@ -53,6 +55,8 @@ export interface OccasionInput {
   nameEn: string;
   descriptionAr: string | null;
   descriptionEn: string | null;
+  /** أيقونة الدائرة حين لا توجد صورة (D-178) */
+  icon: OccasionIconKey | null;
   /** زر واتساب خاص (D-171): بلا نص عربي = لا زر */
   ctaAr: string | null;
   ctaEn: string | null;
@@ -107,6 +111,7 @@ export async function saveOccasion(input: OccasionInput): Promise<void> {
     nameEn: input.nameEn,
     descriptionAr: input.descriptionAr,
     descriptionEn: input.descriptionEn,
+    ...(input.icon ? { icon: input.icon } : {}),
     ctaAr: input.ctaAr,
     ctaEn: input.ctaAr ? input.ctaEn : null,
     ctaMessage: input.ctaAr ? input.ctaMessage : null,

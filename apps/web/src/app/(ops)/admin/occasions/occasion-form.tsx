@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveOccasionAction, type FormState } from "./actions";
 import { ImageInput } from "@/components/image-input";
+import { OccasionIcon } from "@/components/occasion-icon";
+import { OCCASION_ICONS, type OccasionIconKey } from "@/lib/occasion-icons";
 
 const field = "flex min-w-0 flex-col gap-1";
 const fileClass =
@@ -28,6 +30,8 @@ export interface OccasionFormValue {
   bannerEnd: string;
   imageUrl: string | null;
   coverUrl: string | null;
+  /** أيقونة الدائرة حين لا توجد صورة (D-178) */
+  icon: OccasionIconKey;
 }
 
 /** مناسبة: الاسم والوصف، الرابط، الصورة، الترتيب، التفعيل، وفترة بانر الموسم. */
@@ -73,8 +77,35 @@ export function OccasionForm({ initial }: { initial: OccasionFormValue }) {
           <span className="text-sm font-semibold">إلى</span>
           <Input type="date" name="bannerEnd" defaultValue={initial.bannerEnd} dir="ltr" />
         </label>
+        <fieldset className={`${field} sm:col-span-2`}>
+          <legend className="mb-1 text-sm font-semibold">أيقونة الدائرة</legend>
+          <span className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap">
+            {OCCASION_ICONS.map((ic) => (
+              <label
+                key={ic.key}
+                title={ic.label}
+                className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-line bg-card p-2 text-xs has-[:checked]:border-forest has-[:checked]:ring-1 has-[:checked]:ring-forest has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring sm:w-20"
+              >
+                <input
+                  type="radio"
+                  name="icon"
+                  value={ic.key}
+                  defaultChecked={initial.icon === ic.key}
+                  className="sr-only"
+                />
+                <span className="flex size-12 items-center justify-center rounded-full bg-sand/30">
+                  <OccasionIcon name={ic.key} className="size-8" />
+                </span>
+                {ic.label}
+              </label>
+            ))}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            تظهر في دائرة المناسبة حين لا توجد صورة. الصورة المرفوعة تبقى أولاً.
+          </span>
+        </fieldset>
         <div className={`${field} sm:col-span-2`}>
-          <span className="text-sm font-semibold">الأيقونة (دائرية، اختيارية)</span>
+          <span className="text-sm font-semibold">صورة الدائرة (اختيارية، بدل الأيقونة)</span>
           <span className="flex flex-wrap items-center gap-3">
             <ImageInput
               name="image"
@@ -89,7 +120,7 @@ export function OccasionForm({ initial }: { initial: OccasionFormValue }) {
             ) : null}
           </span>
           <span className="text-xs text-muted-foreground">
-            صورة مربعة 600×600، الهدية في الوسط وبلا كتابة. تظهر في «تسوّق حسب المناسبة». بدونها يظهر رمز غصن.
+            صورة مربعة 600×600، الهدية في الوسط وبلا كتابة. تظهر في «تسوّق حسب المناسبة» بدل الأيقونة.
           </span>
         </div>
         <div className={`${field} sm:col-span-2`}>

@@ -73,6 +73,7 @@ export default async function OccasionsPage() {
               bannerEnd: "",
               imageUrl: null,
               coverUrl: null,
+              icon: "gift",
             }}
           />
         </Card>

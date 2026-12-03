@@ -13,6 +13,7 @@ import { prisma, type Prisma } from "@ghusn/db";
 import type { Locale } from "@/i18n/routing";
 import { availableQtyByVariant, availableVariantIds } from "./orders";
 import { imageFileKey, imageUrl } from "./product-images";
+import { occasionIconFor, type OccasionIconKey } from "./occasion-icons";
 import { storeVariantLabel } from "./option-labels";
 import { formatAmount } from "./format";
 import { getStockSettings } from "./settings";
@@ -368,6 +369,8 @@ export interface StoreOccasion {
   description: string | null;
   /** الأيقونة المربعة (دوائر المناسبات) — المرفوعة فقط (D-168). */
   imageUrl: string | null;
+  /** أيقونة الدائرة حين لا توجد صورة (D-178) */
+  icon: OccasionIconKey;
   /** الغلاف العريض 2:1 (بطاقة الموسم، أعلى صفحة المناسبة) — بلا بديل (D-102). */
   coverUrl: string | null;
   /** نسخة الغلاف 2000px للكمبيوتر (D-169)؛ الأغلفة الأقدم تُقدَّم بمقاس 1200 من نفس الرابط. */
@@ -398,6 +401,7 @@ export async function listStoreOccasions(locale: Locale): Promise<StoreOccasion[
         name: locale === "en" ? o.nameEn : o.nameAr,
         description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),
         imageUrl: icon ? imageUrl(icon, "thumb") : null,
+        icon: occasionIconFor(o),
         coverUrl: o.coverKey ? imageUrl(o.coverKey, "full") : null,
         coverWideUrl: o.coverKey ? imageUrl(o.coverKey, "wide") : null,
       };
@@ -423,6 +427,7 @@ export async function getStoreOccasion(
     name: locale === "en" ? o.nameEn : o.nameAr,
     description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),
     imageUrl: o.imageKey ? imageUrl(o.imageKey, "full") : null,
+    icon: occasionIconFor(o),
     coverUrl: o.coverKey ? imageUrl(o.coverKey, "full") : null,
     coverWideUrl: o.coverKey ? imageUrl(o.coverKey, "wide") : null,
   };
@@ -444,6 +449,7 @@ export async function getSeasonBanner(locale: Locale, now = new Date()): Promise
     name: locale === "en" ? o.nameEn : o.nameAr,
     description: locale === "en" ? (o.descriptionEn ?? o.descriptionAr) : (o.descriptionAr ?? o.descriptionEn),
     imageUrl: o.imageKey ? imageUrl(o.imageKey, "full") : null,
+    icon: occasionIconFor(o),
     coverUrl: o.coverKey ? imageUrl(o.coverKey, "full") : null,
     coverWideUrl: o.coverKey ? imageUrl(o.coverKey, "wide") : null,
   };
