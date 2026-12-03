@@ -41,6 +41,22 @@ export async function ProductCard({ product }: { product: StoreProductCard }) {
         >
           {product.name}
         </Link>
+        {product.colors ? (
+          // ألوان المنتج المتوفرة (D-176): نقاط الدرجات المعروفة + العدد
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            {product.colors.dots.map((hex) => (
+              <span
+                key={hex}
+                aria-hidden
+                className="size-2.5 rounded-full border border-black/15"
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+            <span className={product.colors.dots.length ? "ms-0.5" : ""}>
+              {t("colors", { count: product.colors.count })}
+            </span>
+          </span>
+        ) : null}
         <div className="@container mt-auto flex items-end justify-between gap-2 pt-1.5">
           {/* السعر سطر واحد دائماً (D-157): «من» فوقه، والعملة أصغر، والخط يصغر مع عرض البطاقة على الشاشات
               الضيقة (360px) — فلا تنزل «ج.س» لسطر ثانٍ ولا يصل السعر لزر «+» حتى بسبعة أرقام */}

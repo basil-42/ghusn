@@ -1,6 +1,6 @@
 "use client";
 
-import { plainNumber } from "@ghusn/core";
+import { colorKey, plainNumber } from "@ghusn/core";
 import { CircleCheck, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, useTransition } from "react";
@@ -39,6 +39,7 @@ const newVariant = (): Variant => ({
   key: `new-${++counter}`,
   size: null,
   color: null,
+  colorHex: null,
   volume: null,
   barcode: null,
   isActive: true,
@@ -81,6 +82,14 @@ export function ProductForm({
   const [multi, setMulti] = useState(variants.length > 1 || variants.some((v) => v.size || v.color || v.volume));
 
   const set = <K extends keyof typeof fields>(k: K, v: (typeof fields)[K]) => setFields((f) => ({ ...f, [k]: v }));
+  // درجة اللون (D-176): تُطبَّق على كل الأصناف بنفس اسم اللون (أحمر 3غ وأحمر 5غ لون واحد)
+  const [shadeFor, setShadeFor] = useState<string | null>(null);
+  const setShade = (key: string, hex: string | null) =>
+    setVariants((vs) => {
+      const target = colorKey(vs.find((x) => x.key === key)?.color);
+      return vs.map((x) => (x.key === key || (target && colorKey(x.color) === target) ? { ...x, colorHex: hex } : x));
+    });
+
   const setVariant = (key: string, patch: Partial<Variant>) =>
     setVariants((vs) => vs.map((v) => (v.key === key ? { ...v, ...patch } : v)));
 
@@ -95,10 +104,11 @@ export function ProductForm({
       occasionIds,
       lowStockQty: lowStock.trim() ? lowStock.trim() : null,
       wrapSize: wrapSize || null,
-      variants: list.map(({ id, size, color, volume, barcode, isActive }) => ({
+      variants: list.map(({ id, size, color, colorHex, volume, barcode, isActive }) => ({
         id,
         size,
         color,
+        colorHex: color ? (colorHex ?? null) : null,
         volume,
         barcode,
         isActive,
@@ -304,11 +314,16 @@ export function ProductForm({
                     placeholder="100ml"
                     onChange={(x) => setVariant(v.key, { volume: x })}
                   />
-                  <SmallField
-                    label="اللون"
+                  <ColorField
                     value={v.color}
-                    placeholder="أحمر"
-                    onChange={(x) => setVariant(v.key, { color: x })}
+                    hex={v.colorHex ?? null}
+                    open={shadeFor === v.key}
+                    onToggle={() => setShadeFor((k) => (k === v.key ? null : v.key))}
+                    onChange={(x) => {
+                      // لون موجود باسمه في صنف آخر ← نفس الدرجة
+                      const same = x && variants.find((o) => o.key !== v.key && colorKey(o.color) === colorKey(x));
+                      setVariant(v.key, { color: x, ...(same ? { colorHex: same.colorHex ?? null } : {}) });
+                    }}
                   />
                   <SmallField
                     label="المقاس"
@@ -316,6 +331,16 @@ export function ProductForm({
                     placeholder="L"
                     onChange={(x) => setVariant(v.key, { size: x })}
                   />
+                  {shadeFor === v.key && v.color ? (
+                    <ShadePicker
+                      color={v.color}
+                      hex={v.colorHex ?? null}
+                      onPick={(hex) => {
+                        setShade(v.key, hex);
+                        setShadeFor(null);
+                      }}
+                    />
+                  ) : null}
                 </>
               ) : v.sku ? (
                 <p className="text-sm text-muted-foreground sm:col-span-4">SKU: {v.sku}</p>
@@ -507,6 +532,119 @@ function BarcodeField({
           input.current?.focus();
         }}
       />
+    </div>
+  );
+}
+
+/** ألوان شائعة في المحل (مستحضرات، ملابس، إكسسوارات) — «لون آخر» يفتح منتقي الجهاز. */
+const SHADES = [
+  "#1E1E1E",
+  "#FFFFFF",
+  "#8A8A8A",
+  "#C9A08A",
+  "#E8C9B0",
+  "#7A4A3A",
+  "#5B2A3C",
+  "#8C3B5E",
+  "#B23A48",
+  "#D9828F",
+  "#F0B6C0",
+  "#E0705A",
+  "#D4A017",
+  "#B08D57",
+  "#2F5D50",
+  "#2E4A7D",
+];
+
+/** خانة اللون مع دائرة الدرجة بجانبها (D-176). */
+function ColorField({
+  value,
+  hex,
+  open,
+  onToggle,
+  onChange,
+}: {
+  value: string | null | undefined;
+  hex: string | null;
+  open: boolean;
+  onToggle: () => void;
+  onChange: (v: string | null) => void;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm font-semibold">اللون</span>
+      <span className="flex gap-2">
+        <Input
+          value={value ?? ""}
+          onChange={(e) => onChange(e.target.value || null)}
+          placeholder="أحمر"
+          className="min-w-0 flex-1"
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={!value}
+          aria-expanded={open}
+          title={value ? "درجة اللون في المتجر" : "اكتبي اسم اللون أولاً"}
+          aria-label={hex ? `درجة اللون ${hex}` : "اختيار درجة اللون"}
+          className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card disabled:opacity-40"
+        >
+          <span
+            aria-hidden
+            className={`size-6 rounded-full ${hex ? "border border-black/15" : "border-2 border-dashed border-muted-foreground/50"}`}
+            style={hex ? { backgroundColor: hex } : undefined}
+          />
+        </button>
+      </span>
+    </label>
+  );
+}
+
+function ShadePicker({
+  color,
+  hex,
+  onPick,
+}: {
+  color: string;
+  hex: string | null;
+  onPick: (hex: string | null) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-muted/50 p-3 sm:col-span-4">
+      <p className="text-sm font-semibold">
+        درجة «{color}» في المتجر <span className="font-normal text-muted-foreground">— تظهر دائرة بجانب اسم اللون</span>
+      </p>
+      <div className="grid grid-cols-8 gap-2 sm:flex sm:flex-wrap">
+        {SHADES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => onPick(c)}
+            aria-label={c}
+            aria-pressed={hex === c}
+            className={`aspect-square min-h-9 rounded-full border border-black/15 sm:size-9 ${
+              hex === c ? "ring-2 ring-forest ring-offset-2 ring-offset-card" : ""
+            }`}
+            style={{ backgroundColor: c }}
+          />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex min-h-11 items-center gap-2 font-semibold">
+          لون آخر
+          <input
+            type="color"
+            value={hex ?? "#B23A48"}
+            onChange={(e) => onPick(e.target.value.toUpperCase())}
+            className="h-9 w-12 cursor-pointer rounded border border-border bg-card"
+          />
+        </label>
+        {hex ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onPick(null)}>
+            بلا درجة
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

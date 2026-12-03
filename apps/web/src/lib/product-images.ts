@@ -132,6 +132,15 @@ export async function setImageFullBleed(productId: string, imageId: string, full
   await prisma.productImage.updateMany({ where: { id: imageId, productId }, data: { fullBleed } });
 }
 
+/** يربط الصورة بلون (D-176): variantId صنف من نفس المنتج، أو null = لكل الألوان. */
+export async function setImageVariant(productId: string, imageId: string, variantId: string | null): Promise<void> {
+  if (variantId) {
+    const ok = await prisma.productVariant.count({ where: { id: variantId, productId, deletedAt: null } });
+    if (!ok) throw new ImageError("اللون غير موجود في هذا المنتج.");
+  }
+  await prisma.productImage.updateMany({ where: { id: imageId, productId }, data: { variantId } });
+}
+
 /** يجعل الصورة رئيسية (الأولى) ويعيد ترقيم البقية. */
 export async function makeMainImage(productId: string, imageId: string): Promise<void> {
   const images = await prisma.productImage.findMany({ where: { productId }, orderBy: { sortOrder: "asc" } });

@@ -8,6 +8,7 @@ import { Link } from "@/i18n/navigation";
 import { formatAmount } from "@/lib/format";
 import { track } from "./analytics";
 import { MAX_QTY, addToCart } from "./cart-store";
+import { announceColor } from "./color-sync";
 import type { StoreVariant } from "@/lib/storefront";
 import { Price } from "./price";
 
@@ -115,9 +116,20 @@ export function VariantPicker({ variants }: { variants: StoreVariant[] }) {
                   value={v.id}
                   checked={v.id === selected.id}
                   // رسالة «أُضيف للسلة» تبقى عند تغيير المقاس — إخفاؤها كان يرفع ما تحتها فجأة
-                  onChange={() => setSelectedId(v.id)}
+                  onChange={() => {
+                    setSelectedId(v.id);
+                    announceColor(v.colorKey);
+                  }}
                   className="sr-only"
                 />
+                {v.colorHex ? (
+                  // دائرة درجة اللون (D-176)؛ حافة خفيفة حتى يظهر الأبيض على البطاقة البيضاء
+                  <span
+                    aria-hidden
+                    className="me-2 size-4 shrink-0 rounded-full border border-black/15"
+                    style={{ backgroundColor: v.colorHex }}
+                  />
+                ) : null}
                 {v.label}
               </label>
             ))}

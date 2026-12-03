@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSku, slugify, validateVariants, variantLabel } from "../src";
+import { colorKey, colorSwatches, formatSku, slugify, validateVariants, variantLabel } from "../src";
 
 describe("validateVariants", () => {
   it("allows a single variant without options", () => {
@@ -47,5 +47,29 @@ describe("helpers", () => {
     expect(formatSku(123456)).toBe("GH-123456");
     expect(slugify("Women's Perfumes!")).toBe("women-s-perfumes");
     expect(slugify("Café Gifts")).toBe("cafe-gifts");
+  });
+});
+
+describe("colorSwatches (D-176)", () => {
+  it("groups variants by normalized color name, keeping order and the first hex", () => {
+    const swatches = colorSwatches([
+      { id: "a", color: "أحمر", colorHex: null },
+      { id: "b", color: " احمر ", colorHex: "#B23A48" },
+      { id: "c", color: "وردي", colorHex: "#D9828F" },
+      { id: "d", color: null, colorHex: "#000000" },
+    ]);
+    expect(swatches).toEqual([
+      { color: "أحمر", hex: "#B23A48", variantId: "a" },
+      { color: "وردي", hex: "#D9828F", variantId: "c" },
+    ]);
+  });
+
+  it("returns nothing for products without colors", () => {
+    expect(colorSwatches([{ id: "a", color: null }])).toEqual([]);
+  });
+
+  it("treats Arabic spelling variants as one color", () => {
+    expect(colorKey("أحمر")).toBe(colorKey("احمر"));
+    expect(colorKey("  ")).toBeNull();
   });
 });

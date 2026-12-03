@@ -13,7 +13,7 @@ import {
 } from "@/lib/catalog";
 import { MAX_IMAGES_PER_PRODUCT, imageUrl } from "@/lib/product-images";
 import { formatDateTime } from "@/lib/format";
-import { plainNumber } from "@ghusn/core";
+import { colorSwatches, plainNumber } from "@ghusn/core";
 import { ArchiveProductForm } from "../archive-product-form";
 import { ProductForm } from "../product-form";
 import { PricingCard } from "../pricing-card";
@@ -83,7 +83,9 @@ export default async function ProductPage({
           thumbUrl: imageUrl(img.key, "thumb"),
           fullUrl: imageUrl(img.key, "full"),
           fullBleed: img.fullBleed,
+          variantId: img.variantId,
         }))}
+        colors={colorSwatches(product.variants)}
       />
 
       <ProductForm
@@ -115,6 +117,7 @@ export default async function ProductPage({
             barcode: v.barcode,
             size: v.size,
             color: v.color,
+            colorHex: v.colorHex,
             volume: v.volume,
             isActive: v.isActive,
           })),

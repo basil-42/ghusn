@@ -13,6 +13,7 @@ import { stageBox, stageImg } from "@/lib/product-stage";
 import {
   deleteProductImageAction,
   makeMainImageAction,
+  setImageColorAction,
   setImageFullBleedAction,
   uploadProductImage,
 } from "./image-actions";
@@ -23,6 +24,14 @@ export interface ProductImageView {
   fullUrl: string;
   /** صورة كاملة بلا منصة (D-148) */
   fullBleed: boolean;
+  /** صورة لون معيّن (D-176) — أول صنف بذلك اللون، أو null = لكل الألوان */
+  variantId: string | null;
+}
+
+export interface ImageColorOption {
+  variantId: string;
+  color: string;
+  hex: string | null;
 }
 
 export function ProductImages({
@@ -30,11 +39,14 @@ export function ProductImages({
   images,
   canEdit,
   max,
+  colors = [],
 }: {
   productId: string;
   images: ProductImageView[];
   canEdit: boolean;
   max: number;
+  /** ألوان المنتج — قائمة «لأي لون؟» تحت كل صورة تظهر إن كانت لونين فأكثر */
+  colors?: ImageColorOption[];
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -74,6 +86,11 @@ export function ProductImages({
           <p className="text-xs text-muted-foreground">
             الصور تُعرض كاملة بخلفيتها كما صُوّرت. صورة مقصوصة الخلفية (بيضاء)؟ اختاري «بهامش» فتُعرض بهامش على أبيض.
           </p>
+          {colors.length > 1 ? (
+            <p className="text-xs text-muted-foreground">
+              لكل صورة لونها: اختيار اللون في المتجر يعرض صورته. «لكل الألوان» للصور العامة.
+            </p>
+          ) : null}
         </div>
         {canEdit && images.length < max ? (
           <>
@@ -132,6 +149,15 @@ export function ProductImages({
                   </Badge>
                 ) : null}
               </a>
+              {colors.length > 1 ? (
+                <ImageColorSelect
+                  productId={productId}
+                  imageId={img.id}
+                  value={colors.some((c) => c.variantId === img.variantId) ? img.variantId : null}
+                  colors={colors}
+                  disabled={!canEdit}
+                />
+              ) : null}
               {canEdit ? (
                 <form action={setImageFullBleedAction}>
                   <input type="hidden" name="productId" value={productId} />
@@ -174,7 +200,65 @@ export function ProductImages({
           ))}
         </ul>
       )}
+      {colors.length > 1 ? <MissingColorImages colors={colors} images={images} /> : null}
     </section>
+  );
+}
+
+function ImageColorSelect({
+  productId,
+  imageId,
+  value,
+  colors,
+  disabled,
+}: {
+  productId: string;
+  imageId: string;
+  value: string | null;
+  colors: ImageColorOption[];
+  disabled: boolean;
+}) {
+  const [pending, startTransition] = useTransition();
+  const current = colors.find((c) => c.variantId === value);
+  return (
+    <label className="flex min-h-11 items-center gap-2 rounded-lg border border-border px-2 text-sm">
+      <span
+        aria-hidden
+        className={`size-4 shrink-0 rounded-full ${current?.hex ? "border border-black/15" : "border-2 border-dashed border-muted-foreground/40"}`}
+        style={current?.hex ? { backgroundColor: current.hex } : undefined}
+      />
+      <span className="sr-only">لون الصورة</span>
+      <select
+        value={value ?? ""}
+        disabled={disabled || pending}
+        onChange={(e) =>
+          startTransition(async () => {
+            const r = await setImageColorAction(productId, imageId, e.target.value || null);
+            if (r.error) toast(r.error);
+          })
+        }
+        className="min-w-0 flex-1 bg-transparent py-2 outline-none"
+      >
+        <option value="">لكل الألوان</option>
+        {colors.map((c) => (
+          <option key={c.variantId} value={c.variantId}>
+            {c.color}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** تنبيه لطيف: ألوان بلا صورة خاصة تُعرض بصور «لكل الألوان» — لا يمنع شيئاً. */
+function MissingColorImages({ colors, images }: { colors: ImageColorOption[]; images: ProductImageView[] }) {
+  const linked = new Set(images.map((i) => i.variantId));
+  const missing = colors.filter((c) => !linked.has(c.variantId));
+  if (missing.length === 0 || images.length === 0) return null;
+  return (
+    <p className="rounded-xl bg-sand/25 px-3 py-2 text-sm">
+      بلا صورة خاصة: {missing.map((c) => `«${c.color}»`).join("، ")} — تظهر لها صور «لكل الألوان».
+    </p>
   );
 }
 

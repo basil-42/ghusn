@@ -68,6 +68,7 @@
     "volume": "الحجم",
     "size": "المقاس",
     "color": "اللون",
+    "colors": "{count, plural, two {لونان} few {# ألوان} many {# لوناً} other {# لون}}",
     "option": "الخيار",
     "description": "الوصف",
     "backTo": "العودة إلى {category}",
