@@ -6,6 +6,7 @@ import { countPriceReview } from "./pricing";
 import { countPendingReturnRequests } from "./returns";
 import { countSalesToReview } from "./sales";
 import { listDueSoon } from "./shipments";
+import { countMissingEnglish } from "./options";
 import { countPendingFor } from "./stock-adjustments";
 
 /**
@@ -29,7 +30,7 @@ function cachedPriceReview(): Promise<number> {
 
 export async function navCounts(user: { id: string; role?: string | null }): Promise<NavCounts> {
   const can = (p: Parameters<typeof roleCan>[1]) => roleCan(user.role, p);
-  const [orders, salesReview, returns, pricing, adjustments, due, rateStale] = await Promise.all([
+  const [orders, salesReview, returns, pricing, adjustments, due, rateStale, optionsEn] = await Promise.all([
     can({ order: ["read"] }) ? prisma.order.count({ where: { status: { in: ["NEW", "PAYMENT_REVIEW"] } } }) : 0,
     can({ sale: ["read"] }) ? countSalesToReview() : 0,
     can({ saleReturn: ["approveLate"] }) ? countPendingReturnRequests() : 0,
@@ -37,6 +38,7 @@ export async function navCounts(user: { id: string; role?: string | null }): Pro
     can({ stock: ["approve"] }) ? countPendingFor({ id: user.id, role: user.role }) : 0,
     can({ supplier: ["read"] }) ? listDueSoon(7) : [],
     can({ exchangeRate: ["update"] }) ? isSellingRateStale(new Date()) : false,
+    can({ product: ["update"] }) ? countMissingEnglish() : 0,
   ]);
   const counts: NavCounts = {};
   const put = (key: string, n: number, urgent = false) => {
@@ -46,7 +48,8 @@ export async function navCounts(user: { id: string; role?: string | null }): Pro
   put("sales", salesReview + returns, true);
   put("/admin/sales", salesReview, true);
   put("/admin/return-requests", returns, true);
-  put("catalog", pricing);
+  put("catalog", pricing + optionsEn);
+  put("/admin/options", optionsEn);
   put("/admin/pricing", pricing);
   put("stock", adjustments);
   const overdue = due.some((d) => d.overdue);

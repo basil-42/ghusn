@@ -9,7 +9,7 @@ import { formatAmount } from "@/lib/format";
 import { track } from "./analytics";
 import { MAX_QTY, addToCart } from "./cart-store";
 import { announceColor } from "./color-sync";
-import type { StoreVariant } from "@/lib/storefront";
+import type { StoreDimension, StoreOptionKind, StoreVariant } from "@/lib/storefront";
 import { Price } from "./price";
 
 /**
@@ -18,7 +18,9 @@ import { Price } from "./price";
  */
 const noop = () => () => {};
 
-export function VariantPicker({ variants }: { variants: StoreVariant[] }) {
+const KIND_KEY = { COLOR: "color", SIZE: "size", VOLUME: "volume" } as const;
+
+export function VariantPicker({ variants, dimensions }: { variants: StoreVariant[]; dimensions: StoreDimension[] }) {
   const t = useTranslations("product");
   const locale = useLocale();
   const [selectedId, setSelectedId] = useState(variants[0]?.id);
@@ -34,13 +36,24 @@ export function VariantPicker({ variants }: { variants: StoreVariant[] }) {
   );
   const selected = variants.find((v) => v.id === selectedId) ?? variants[0];
   if (!selected) return null;
-  const kind = variants.every((v) => v.volume)
-    ? t("volume")
-    : variants.every((v) => v.size)
-      ? t("size")
-      : variants.every((v) => v.color)
-        ? t("color")
-        : t("option");
+
+  // صف لكل نوع خيار (D-177): اختيار قيمة يختار الصنف المطابق لها ولباقي الاختيارات، وإلا أول صنف بها
+  const choose = (kind: StoreOptionKind, valueId: string) => {
+    const want = { ...selected.options, [kind]: valueId };
+    const next =
+      variants.find((v) => dimensions.every((d) => v.options[d.kind] === want[d.kind])) ??
+      variants.find((v) => v.options[kind] === valueId);
+    if (!next) return;
+    setSelectedId(next.id);
+    if (next.options.COLOR && next.options.COLOR !== selected.options.COLOR) announceColor(next.options.COLOR);
+  };
+  // القيمة متوفرة مع باقي الاختيارات الحالية؟ (غير ذلك تظهر باهتة ويبقى الضغط عليها ممكناً)
+  const combinable = (kind: StoreOptionKind, valueId: string) =>
+    variants.some(
+      (v) =>
+        v.options[kind] === valueId &&
+        dimensions.every((d) => d.kind === kind || v.options[d.kind] === selected.options[d.kind]),
+    );
 
   const price = <Price value={selected.priceSdg} locale={locale} />;
   const stepBtn =
@@ -98,42 +111,88 @@ export function VariantPicker({ variants }: { variants: StoreVariant[] }) {
       {variants.length > 1 ? (
         // مجموعة اختيار بعناصر عادية لا <fieldset>/<legend>: Safari يحسب سطر <legend> مرتين في ارتفاع الحاوية عند أول
         // تحميل، فتظهر مسافة ~32px تحت زر الإضافة حتى أول إعادة رسم
-        <div role="radiogroup" aria-labelledby={groupLabel} className="flex flex-col gap-2">
-          <p id={groupLabel} className="font-semibold">
-            {kind}: <span className="font-normal">{selected.label}</span>
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {variants.map((v) => (
-              <label
-                key={v.id}
-                className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
-                  v.id === selected.id ? "border-forest bg-forest text-ivory" : "border-line bg-card hover:bg-muted"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="variant"
-                  value={v.id}
-                  checked={v.id === selected.id}
-                  // رسالة «أُضيف للسلة» تبقى عند تغيير المقاس — إخفاؤها كان يرفع ما تحتها فجأة
-                  onChange={() => {
-                    setSelectedId(v.id);
-                    announceColor(v.colorKey);
-                  }}
-                  className="sr-only"
-                />
-                {v.colorHex ? (
-                  // دائرة درجة اللون (D-176)؛ حافة خفيفة حتى يظهر الأبيض على البطاقة البيضاء
-                  <span
-                    aria-hidden
-                    className="me-2 size-4 shrink-0 rounded-full border border-black/15"
-                    style={{ backgroundColor: v.colorHex }}
-                  />
-                ) : null}
-                {v.label}
-              </label>
-            ))}
-          </div>
+        <div className="flex flex-col gap-4">
+          {dimensions.length ? (
+            dimensions.map((d) => {
+              const current = d.values.find((x) => x.id === selected.options[d.kind]);
+              return (
+                <div
+                  key={d.kind}
+                  role="radiogroup"
+                  aria-labelledby={`${groupLabel}-${d.kind}`}
+                  className="flex flex-col gap-2"
+                >
+                  <p id={`${groupLabel}-${d.kind}`} className="font-semibold">
+                    {t(KIND_KEY[d.kind])}: <span className="font-normal">{current?.name ?? ""}</span>
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {d.values.map((x) => {
+                      const on = x.id === selected.options[d.kind];
+                      const ok = combinable(d.kind, x.id);
+                      return (
+                        <label
+                          key={x.id}
+                          className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+                            on
+                              ? "border-forest bg-forest text-ivory"
+                              : ok
+                                ? "border-line bg-card hover:bg-muted"
+                                : "border-dashed border-line bg-card text-muted-foreground hover:bg-muted"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={`variant-${d.kind}`}
+                            value={x.id}
+                            checked={on}
+                            // رسالة «أُضيف للسلة» تبقى عند تغيير الخيار — إخفاؤها كان يرفع ما تحتها فجأة
+                            onChange={() => choose(d.kind, x.id)}
+                            className="sr-only"
+                          />
+                          {x.hex ? (
+                            // دائرة درجة اللون؛ حافة خفيفة حتى يظهر الأبيض على البطاقة البيضاء
+                            <span
+                              aria-hidden
+                              className="me-2 size-4 shrink-0 rounded-full border border-black/15"
+                              style={{ backgroundColor: x.hex }}
+                            />
+                          ) : null}
+                          {x.name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            // أصناف بلا خيارات معرّفة (احتياط): زر لكل صنف باسمه
+            <div role="radiogroup" aria-labelledby={groupLabel} className="flex flex-col gap-2">
+              <p id={groupLabel} className="font-semibold">
+                {t("option")}: <span className="font-normal">{selected.label}</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {variants.map((v) => (
+                  <label
+                    key={v.id}
+                    className={`flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+                      v.id === selected.id ? "border-forest bg-forest text-ivory" : "border-line bg-card hover:bg-muted"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="variant"
+                      value={v.id}
+                      checked={v.id === selected.id}
+                      onChange={() => setSelectedId(v.id)}
+                      className="sr-only"
+                    />
+                    {v.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ) : null}
       {/* ارتفاع ثابت: شارة «كمية محدودة» تظهر لمقاس دون آخر فلا يتحرك ما تحتها */}

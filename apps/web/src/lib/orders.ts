@@ -27,6 +27,7 @@ import {
   type WrappableSize,
 } from "@ghusn/core";
 import { Prisma, prisma, type DeliveryCity, type Fulfillment, type WrapTier } from "@ghusn/db";
+import { storeVariantLabel, variantOptionInclude } from "./option-labels";
 import { nextDocumentNumber } from "./documents";
 import { notifyNewOrder, notifyPaymentProof } from "./notifications";
 import { kickPushDelivery } from "./push";
@@ -192,6 +193,7 @@ export async function quoteCart(
     prisma.productVariant.findMany({
       where: { ...webVisible, id: { in: ids } },
       include: {
+        ...variantOptionInclude,
         stockLevel: { select: { qty: true } },
         product: {
           select: {
@@ -218,7 +220,7 @@ export async function quoteCart(
       variantId: v.id,
       productId: v.product.id,
       name: locale === "en" && v.product.nameEn ? v.product.nameEn : v.product.nameAr,
-      option: variantLabel(v),
+      option: storeVariantLabel(locale, v),
       imageKey: v.product.images[0]?.key ?? null,
       imageFull: v.product.images[0]?.fullBleed ?? false,
       qty,
@@ -1121,7 +1123,9 @@ export async function getOrderByToken(token: string, locale: string) {
     include: {
       lines: {
         orderBy: { sortOrder: "asc" },
-        include: { variant: { include: { product: { select: { nameAr: true, nameEn: true } } } } },
+        include: {
+          variant: { include: { ...variantOptionInclude, product: { select: { nameAr: true, nameEn: true } } } },
+        },
       },
       paymentProofs: { orderBy: { createdAt: "desc" }, take: 1 },
       wrapStyle: { select: { nameAr: true, nameEn: true } },
@@ -1159,7 +1163,7 @@ export async function getOrderByToken(token: string, locale: string) {
     lines: o.lines.map((l) => ({
       id: l.id,
       name: locale === "en" && l.variant.product.nameEn ? l.variant.product.nameEn : l.variant.product.nameAr,
-      option: variantLabel(l.variant),
+      option: storeVariantLabel(locale, l.variant),
       qty: l.qty.toFixed(0),
       lineTotalSdg: l.lineTotalSdg.toFixed(0),
     })),

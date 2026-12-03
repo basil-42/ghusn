@@ -33,3 +33,4 @@ export * from "./purchasing";
 export * from "./discounts";
 export * from "./location";
 export * from "./wrap";
+export * from "./options";
