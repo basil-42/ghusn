@@ -14,6 +14,7 @@ import {
 import { Prisma, prisma, type ProductType, type StockUnit } from "@ghusn/db";
 import { z } from "zod";
 import { setProductOccasions } from "./occasions";
+import { KIND_LABELS, findOrCreateOptionValue } from "./options";
 
 export const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
   STOCK: "بضاعة للبيع",
@@ -149,7 +150,11 @@ export async function getProduct(id: string) {
     where: { id, deletedAt: null },
     include: {
       category: { select: { nameAr: true } },
-      variants: { where: { deletedAt: null }, orderBy: { sortOrder: "asc" } },
+      variants: {
+        where: { deletedAt: null },
+        orderBy: { sortOrder: "asc" },
+        include: { colorValue: { select: { colorHex: true } } },
+      },
       images: { orderBy: { sortOrder: "asc" } },
       occasions: { select: { occasionId: true } },
     },
@@ -171,16 +176,14 @@ const variantInput = z.object({
   id: z.string().optional(),
   size: optional(40),
   color: optional(40),
-  /** درجة اللون للمتجر (D-176) — تُحفظ فقط إن كان للصنف لون. */
-  colorHex: z
-    .string()
-    .trim()
-    .regex(/^#[0-9a-fA-F]{6}$/, "درجة اللون غير صحيحة")
-    .nullish()
-    .transform((v) => v?.toUpperCase() || null)
-    // غائب = بلا تغيير (الإنشاء السريع والاستيراد لا يعرفانه)
-    .optional(),
   volume: optional(40),
+  /**
+   * خيارات المنتجات (D-177): معرّف القيمة من القائمة (نموذج المنتج). بدونه يُستعمل النص أعلاه
+   * (الاستيراد والإنشاء السريع) فتُطابق قيمة موجودة بأي إملاء أو تُنشأ.
+   */
+  colorId: z.string().max(40).nullish(),
+  sizeId: z.string().max(40).nullish(),
+  volumeId: z.string().max(40).nullish(),
   barcode: optional(40),
   isActive: z.boolean().default(true),
 });
@@ -220,7 +223,63 @@ const ISSUE_MESSAGES: Record<VariantIssue["code"], (i: VariantIssue) => string> 
 
 export class CatalogError extends Error {}
 
-function checkVariants(variants: ProductInput["variants"]) {
+type VariantOptionsResolved = ProductInput["variants"][number] & {
+  colorValueId: string | null;
+  sizeValueId: string | null;
+  volumeValueId: string | null;
+};
+
+/**
+ * يحوّل خيارات كل صنف إلى قيم (D-177) ويملأ النص العربي من اسم القيمة. القيمة الموقوفة مقبولة فقط
+ * لصنف كان يحملها أصلاً (لا تُختار لصنف جديد).
+ */
+async function resolveVariantOptions(
+  tx: Tx,
+  variants: ProductInput["variants"],
+  existing: {
+    id: string;
+    colorValueId: string | null;
+    sizeValueId: string | null;
+    volumeValueId: string | null;
+  }[] = [],
+): Promise<VariantOptionsResolved[]> {
+  const ids = variants.flatMap((v) => [v.colorId, v.sizeId, v.volumeId].filter((x): x is string => !!x));
+  const values = new Map(
+    (await tx.optionValue.findMany({ where: { id: { in: ids } } })).map((v) => [v.id, v] as const),
+  );
+  const kinds = [
+    { kind: "COLOR", text: "color", id: "colorId", field: "colorValueId" },
+    { kind: "SIZE", text: "size", id: "sizeId", field: "sizeValueId" },
+    { kind: "VOLUME", text: "volume", id: "volumeId", field: "volumeValueId" },
+  ] as const;
+  const out: VariantOptionsResolved[] = [];
+  for (const v of variants) {
+    const prev = v.id ? existing.find((e) => e.id === v.id) : undefined;
+    const resolved = { ...v, colorValueId: null, sizeValueId: null, volumeValueId: null } as VariantOptionsResolved;
+    for (const k of kinds) {
+      const id = v[k.id];
+      if (id) {
+        const value = values.get(id);
+        if (!value || value.kind !== k.kind) throw new CatalogError(`${KIND_LABELS[k.kind]}: قيمة غير معروفة.`);
+        if (!value.isActive && prev?.[k.field] !== value.id) {
+          throw new CatalogError(`«${value.nameAr}» موقوف — فعّليه من صفحة الخيارات أو اختاري غيره.`);
+        }
+        resolved[k.text] = value.nameAr;
+        resolved[k.field] = value.id;
+      } else if (v[k.text]?.trim()) {
+        const value = await findOrCreateOptionValue(tx, k.kind, v[k.text]!);
+        resolved[k.text] = value.nameAr;
+        resolved[k.field] = value.id;
+      } else {
+        resolved[k.text] = null;
+      }
+    }
+    out.push(resolved);
+  }
+  return out;
+}
+
+function checkVariants<T extends ProductInput["variants"][number]>(variants: T[]) {
   const issue = validateVariants(variants)[0];
   if (issue) throw new CatalogError(ISSUE_MESSAGES[issue.code](issue));
   return variants.map((v, index) => {
@@ -261,7 +320,14 @@ export async function refreshSearchText(tx: Tx, productId: string) {
     where: { id: productId },
     include: {
       category: true,
-      variants: { where: { deletedAt: null } },
+      variants: {
+        where: { deletedAt: null },
+        include: {
+          colorValue: { select: { nameEn: true } },
+          sizeValue: { select: { nameEn: true } },
+          volumeValue: { select: { nameEn: true } },
+        },
+      },
       occasions: { include: { occasion: { select: { nameAr: true, nameEn: true } } } },
     },
   });
@@ -271,7 +337,17 @@ export async function refreshSearchText(tx: Tx, productId: string) {
     p.category.nameAr,
     p.category.nameEn,
     ...p.occasions.flatMap((o) => [o.occasion.nameAr, o.occasion.nameEn]),
-    ...p.variants.flatMap((v) => [v.sku, v.barcode, v.size, v.color, v.volume]),
+    // الاسم الإنجليزي للخيارات (D-177) — «red» يجد المنتج الأحمر في المتجر الإنجليزي
+    ...p.variants.flatMap((v) => [
+      v.sku,
+      v.barcode,
+      v.size,
+      v.color,
+      v.volume,
+      v.sizeValue?.nameEn,
+      v.colorValue?.nameEn,
+      v.volumeValue?.nameEn,
+    ]),
   ]);
   await tx.product.update({ where: { id: productId }, data: { searchText } });
 }
@@ -303,9 +379,9 @@ function mapDbError(error: unknown): never {
 }
 
 export async function createProduct(input: ProductInput, userId: string): Promise<string> {
-  const variants = checkVariants(input.variants);
   try {
     return await prisma.$transaction(async (tx) => {
+      const variants = checkVariants(await resolveVariantOptions(tx, input.variants));
       const product = await tx.product.create({ data: { ...productData(input), createdById: userId } });
       for (const v of variants) {
         await tx.productVariant.create({
@@ -315,8 +391,10 @@ export async function createProduct(input: ProductInput, userId: string): Promis
             barcode: v.barcode ?? (await nextInternalBarcode(tx)),
             size: v.size,
             color: v.color,
-            colorHex: v.color ? v.colorHex : null,
             volume: v.volume,
+            sizeValueId: v.sizeValueId,
+            colorValueId: v.colorValueId,
+            volumeValueId: v.volumeValueId,
             isActive: v.isActive,
             sortOrder: v.index,
           },
@@ -395,7 +473,6 @@ export async function quickCreateProduct(
 }
 
 export async function updateProduct(id: string, input: ProductInput): Promise<void> {
-  const variants = checkVariants(input.variants);
   try {
     await prisma.$transaction(async (tx) => {
       const existing = await tx.product.findFirst({
@@ -403,6 +480,7 @@ export async function updateProduct(id: string, input: ProductInput): Promise<vo
         include: { variants: { where: { deletedAt: null } } },
       });
       if (!existing) throw new CatalogError("المنتج غير موجود.");
+      const variants = checkVariants(await resolveVariantOptions(tx, input.variants, existing.variants));
       await tx.product.update({ where: { id }, data: productData(input) });
 
       const ownIds = new Set(existing.variants.map((v) => v.id));
@@ -423,8 +501,10 @@ export async function updateProduct(id: string, input: ProductInput): Promise<vo
         const data = {
           size: v.size,
           color: v.color,
-          colorHex: v.color ? v.colorHex : null,
           volume: v.volume,
+          sizeValueId: v.sizeValueId,
+          colorValueId: v.colorValueId,
+          volumeValueId: v.volumeValueId,
           isActive: v.isActive,
           sortOrder: v.index,
         };

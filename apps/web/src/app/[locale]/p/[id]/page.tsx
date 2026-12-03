@@ -15,7 +15,7 @@ import {
   getStoreProduct,
   listRelatedProducts,
   type ProductShareInfo,
-  type StoreVariant,
+  type StoreDimension,
 } from "@/lib/storefront";
 import { alternates, localePath, siteUrl, whatsappLink } from "@/lib/site";
 
@@ -83,13 +83,16 @@ export default async function ProductPage({ params }: Props) {
   };
 
   // جدول المواصفات: خيارات المتغيّرات المتاحة، ثم القسم والمناسبات
-  const distinct = (pick: (v: StoreVariant) => string | null) =>
-    [...new Set(product.variants.map(pick).filter((x): x is string => !!x))].join(" · ");
+  const names = (kind: StoreDimension["kind"]) =>
+    product.dimensions
+      .find((d) => d.kind === kind)
+      ?.values.map((x) => x.name)
+      .join(" · ") ?? "";
   const specs = [
     // مفتاح ثابت لكل صف — التسميات قد تتشابه بين اللغات
-    { key: "volume", label: t("volume"), value: distinct((v) => v.volume) },
-    { key: "size", label: t("size"), value: distinct((v) => v.size) },
-    { key: "color", label: t("color"), value: distinct((v) => v.color) },
+    { key: "volume", label: t("volume"), value: names("VOLUME") },
+    { key: "size", label: t("size"), value: names("SIZE") },
+    { key: "color", label: t("color"), value: names("COLOR") },
     { key: "category", label: t("category"), value: product.category.name },
     { key: "occasions", label: t("occasions"), value: product.occasions.map((o) => o.name).join(" · ") },
   ].filter((row) => row.value);
@@ -173,7 +176,7 @@ export default async function ProductPage({ params }: Props) {
               <ShareButton url={url} title={product.name} kind="product" labels={shareLabels} className="shrink-0" />
             </div>
           </div>
-          <VariantPicker variants={product.variants} />
+          <VariantPicker variants={product.variants} dimensions={product.dimensions} />
           {whatsapp ? (
             <a
               href={whatsapp}

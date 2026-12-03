@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  colorKey,
-  colorSwatches,
   dec,
   isBannerDay,
   isLowStock,
@@ -15,6 +13,7 @@ import { prisma, type Prisma } from "@ghusn/db";
 import type { Locale } from "@/i18n/routing";
 import { availableQtyByVariant, availableVariantIds } from "./orders";
 import { imageFileKey, imageUrl } from "./product-images";
+import { storeVariantLabel } from "./option-labels";
 import { formatAmount } from "./format";
 import { getStockSettings } from "./settings";
 
@@ -106,7 +105,12 @@ function cardSelect(sellable: Prisma.ProductVariantWhereInput) {
     variants: {
       where: sellable,
       orderBy: { sortOrder: "asc" },
-      select: { id: true, priceSdg: true, color: true, colorHex: true },
+      select: {
+        id: true,
+        priceSdg: true,
+        colorValueId: true,
+        colorValue: { select: { colorHex: true, sortOrder: true } },
+      },
     },
   } satisfies Prisma.ProductSelect;
 }
@@ -132,9 +136,16 @@ function toCard(locale: Locale, p: CardRow): StoreProductCard {
 }
 
 function cardColors(variants: CardRow["variants"]): StoreProductCard["colors"] {
-  const swatches = colorSwatches(variants);
-  if (swatches.length < 2) return null;
-  return { count: swatches.length, dots: swatches.flatMap((c) => (c.hex ? [c.hex] : [])).slice(0, 5) };
+  // ألوان مختلفة (قيم خيارات D-177) بترتيبها في صفحة الخيارات
+  const colors = new Map<string, { hex: string | null; order: number }>();
+  for (const v of variants) {
+    if (v.colorValueId && v.colorValue) {
+      colors.set(v.colorValueId, { hex: v.colorValue.colorHex, order: v.colorValue.sortOrder });
+    }
+  }
+  if (colors.size < 2) return null;
+  const ordered = [...colors.values()].sort((a, b) => a.order - b.order);
+  return { count: colors.size, dots: ordered.flatMap((c) => (c.hex ? [c.hex] : [])).slice(0, 5) };
 }
 
 export type StoreSort = "newest" | "price-asc" | "price-desc";
@@ -174,16 +185,26 @@ export async function getStoreCategory(locale: Locale, slug: string) {
   return c ? { slug, name: locale === "en" ? c.nameEn : c.nameAr } : null;
 }
 
+export type StoreOptionKind = "COLOR" | "SIZE" | "VOLUME";
+
+/** قيمة خيار بلغة المتجر (D-177) */
+export interface StoreOptionValue {
+  id: string;
+  name: string;
+  hex: string | null;
+}
+
+/** صف اختيار في صفحة المنتج: الألوان، ثم المقاسات، ثم الأحجام — كلٌّ بترتيب صفحة الخيارات */
+export interface StoreDimension {
+  kind: StoreOptionKind;
+  values: StoreOptionValue[];
+}
+
 export interface StoreVariant {
   id: string;
   label: string;
-  size: string | null;
-  color: string | null;
-  /** درجة اللون (D-176) — دائرة بجانب الاسم */
-  colorHex: string | null;
-  /** مفتاح مطابقة اللون مع صوره */
-  colorKey: string | null;
-  volume: string | null;
+  /** قيمة الصنف في كل صف (غائب = بلا قيمة في هذا الصف) */
+  options: Partial<Record<StoreOptionKind, string>>;
   priceSdg: string;
   /** «كمية محدودة»: المتاح عند حد التنبيه أو أقل (D-103). العدد نفسه لا يُرسل. */
   limited: boolean;
@@ -202,11 +223,14 @@ export interface StoreProduct {
     width: number;
     height: number;
     fullBleed: boolean;
-    /** صورة لون معيّن (D-176) — null = لكل الألوان */
-    colorKey: string | null;
+    /** صورة لون معيّن (D-176): معرّف قيمة اللون — null = لكل الألوان */
+    colorId: string | null;
   }[];
+  dimensions: StoreDimension[];
   variants: StoreVariant[];
 }
+
+const optionSelect = { select: { id: true, nameAr: true, nameEn: true, colorHex: true, sortOrder: true } } as const;
 
 export async function getStoreProduct(locale: Locale, id: string): Promise<StoreProduct | null> {
   const sellable = await sellableVariant();
@@ -227,19 +251,50 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
       },
       images: {
         orderBy: { sortOrder: "asc" },
-        select: { key: true, width: true, height: true, fullBleed: true, variant: { select: { color: true } } },
+        select: { key: true, width: true, height: true, fullBleed: true, variant: { select: { colorValueId: true } } },
       },
       variants: {
         where: sellable,
         orderBy: { sortOrder: "asc" },
-        select: { id: true, size: true, color: true, colorHex: true, volume: true, priceSdg: true },
+        select: {
+          id: true,
+          size: true,
+          color: true,
+          volume: true,
+          priceSdg: true,
+          colorValue: optionSelect,
+          sizeValue: optionSelect,
+          volumeValue: optionSelect,
+        },
       },
     },
   });
   if (!p) return null;
   const available = await availableQtyByVariant(p.variants.map((v) => v.id));
   const { lowStockQty } = await getStockSettings();
-  const swatchHex = new Map(colorSwatches(p.variants).map((c) => [colorKey(c.color)!, c.hex]));
+  const localName = (o: { nameAr: string; nameEn: string | null }) => (locale === "en" && o.nameEn) || o.nameAr;
+  // الصفوف: كل نوع له قيمة في صنف واحد على الأقل، بقيمه المختلفة مرتبة
+  const KINDS = [
+    { kind: "COLOR", pick: (v: (typeof p.variants)[number]) => v.colorValue },
+    { kind: "SIZE", pick: (v: (typeof p.variants)[number]) => v.sizeValue },
+    { kind: "VOLUME", pick: (v: (typeof p.variants)[number]) => v.volumeValue },
+  ] as const;
+  const dimensions: StoreDimension[] = KINDS.flatMap(({ kind, pick }) => {
+    const values = new Map<string, NonNullable<ReturnType<typeof pick>>>();
+    for (const v of p.variants) {
+      const o = pick(v);
+      if (o) values.set(o.id, o);
+    }
+    if (values.size === 0) return [];
+    return [
+      {
+        kind,
+        values: [...values.values()]
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((o) => ({ id: o.id, name: localName(o), hex: kind === "COLOR" ? o.colorHex : null })),
+      },
+    ];
+  });
   return {
     id: p.id,
     name: nameOf(locale, p.nameAr, p.nameEn),
@@ -254,17 +309,18 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
       width: i.width,
       height: i.height,
       fullBleed: i.fullBleed,
-      colorKey: colorKey(i.variant?.color),
+      colorId: i.variant?.colorValueId ?? null,
     })),
+    dimensions,
     variants: p.variants.map((v) => ({
       id: v.id,
-      label: [v.volume, v.size, v.color].filter(Boolean).join(" · "),
-      size: v.size,
-      color: v.color,
-      // درجة اللون من أي صنف بنفس اللون (أحمر 3غ وأحمر 5غ)
-      colorHex: v.colorHex ?? swatchHex.get(colorKey(v.color) ?? "") ?? null,
-      colorKey: colorKey(v.color),
-      volume: v.volume,
+      label: storeVariantLabel(locale, v),
+      options: Object.fromEntries(
+        KINDS.flatMap(({ kind, pick }) => {
+          const o = pick(v);
+          return o ? [[kind, o.id]] : [];
+        }),
+      ),
       priceSdg: dec(v.priceSdg?.toString() ?? "0").toFixed(0),
       limited: isLowStock(available.get(v.id) ?? 0, p.lowStockQty?.toString() ?? null, lowStockQty),
     })),

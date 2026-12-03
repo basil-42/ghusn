@@ -83,6 +83,8 @@ const GROUPS: Group[] = [
           { href: "/admin/products", label: "المنتجات", permission: { product: ["read"] } },
           // الأقسام هنا لا في «واجهة المتجر»: تحمل الهوامش وتخدم المحل والمتجر (D-172)
           { href: "/admin/categories", label: "الأقسام", permission: { category: ["update"] } },
+          // الألوان والمقاسات والأحجام بالعربي والإنجليزي (D-177)
+          { href: "/admin/options", label: "الخيارات", permission: { product: ["update"] } },
           { href: "/admin/pricing", label: "الأسعار", permission: { price: ["approve"] } },
           { href: "/admin/labels", label: "الملصقات", permission: { product: ["read"] } },
         ],

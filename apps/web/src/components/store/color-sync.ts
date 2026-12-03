@@ -4,11 +4,11 @@
  */
 const EVENT = "ghusn:color";
 
-export function announceColor(colorKey: string | null): void {
-  if (colorKey) window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: colorKey }));
+export function announceColor(colorId: string | null): void {
+  if (colorId) window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: colorId }));
 }
 
-export function onColor(handler: (colorKey: string) => void): () => void {
+export function onColor(handler: (colorId: string) => void): () => void {
   const listener = (e: Event) => handler((e as CustomEvent<string>).detail);
   window.addEventListener(EVENT, listener);
   return () => window.removeEventListener(EVENT, listener);

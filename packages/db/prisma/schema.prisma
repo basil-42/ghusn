@@ -335,23 +335,28 @@ model Product {
 
 // المتغيّر = وحدة البيع والمخزون والباركود (مقاس / لون / حجم)
 model ProductVariant {
-  id        String    @id @default(cuid())
-  product   Product   @relation(fields: [productId], references: [id])
-  productId String
-  sku       String    @unique
-  barcode   String    @unique
-  size      String? // المقاس
-  color     String? // اللون
-  // درجة اللون للمتجر (D-176): دائرة بجانب اسم اللون ونقاط على البطاقة — اختيارية، #RRGGBB
-  colorHex  String?   @db.VarChar(7)
-  volume    String? // الحجم (50ml)
-  isActive  Boolean   @default(true)
-  sortOrder Int       @default(0)
+  id            String       @id @default(cuid())
+  product       Product      @relation(fields: [productId], references: [id])
+  productId     String
+  sku           String       @unique
+  barcode       String       @unique
+  size          String? // المقاس
+  color         String? // اللون
+  volume        String? // الحجم (50ml)
+  // خيارات المنتجات (D-177): القيم المعرّفة؛ النصوص أعلاه نسخة عربية منها لكل الشاشات والإيصالات
+  sizeValue     OptionValue? @relation("VariantSize", fields: [sizeValueId], references: [id])
+  sizeValueId   String?
+  colorValue    OptionValue? @relation("VariantColor", fields: [colorValueId], references: [id])
+  colorValueId  String?
+  volumeValue   OptionValue? @relation("VariantVolume", fields: [volumeValueId], references: [id])
+  volumeValueId String?
+  isActive      Boolean      @default(true)
+  sortOrder     Int          @default(0)
   // سعر البيع بالجنيه — يتغير فقط بموافقة ويُسجَّل في PriceHistory (D-24)
-  priceSdg  Decimal?  @db.Decimal(18, 2)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  deletedAt DateTime?
+  priceSdg      Decimal?     @db.Decimal(18, 2)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  deletedAt     DateTime?
 
   shipmentLines  ShipmentLine[]
   orderLines     OrderLine[]
@@ -366,25 +371,57 @@ model ProductVariant {
   images         ProductImage[]
 
   @@index([productId])
+  @@index([colorValueId])
+  @@index([sizeValueId])
+  @@index([volumeValueId])
+}
+
+enum OptionKind {
+  COLOR
+  SIZE
+  VOLUME
+}
+
+/// قيمة خيار (D-177): «أحمر / Red» بدرجته، «M»، «100 مل / 100 ml». تُعرَّف مرة وتُختار في كل منتج.
+model OptionValue {
+  id        String     @id @default(cuid())
+  kind      OptionKind
+  nameAr    String
+  nameEn    String?
+  // درجة اللون (#RRGGBB) — للألوان فقط
+  colorHex  String?    @db.VarChar(7)
+  // ترتيب العرض (S ثم M ثم L) في المتجر والقوائم
+  sortOrder Int        @default(0)
+  // الموقوفة لا تظهر عند الاختيار؛ القيمة المستخدمة لا تُحذف
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  sizeVariants   ProductVariant[] @relation("VariantSize")
+  colorVariants  ProductVariant[] @relation("VariantColor")
+  volumeVariants ProductVariant[] @relation("VariantVolume")
+
+  @@unique([kind, nameAr])
+  @@index([kind, sortOrder])
 }
 
 // صورة منتج: ملفات WebP في التخزين (محلياً uploads، وR2 عند النشر). الأولى حسب sortOrder هي الرئيسية
 model ProductImage {
-  id        String   @id @default(cuid())
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  id        String          @id @default(cuid())
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
   productId String
   // مفتاح التخزين الأساسي؛ الملفات: {key}-1200.webp و {key}-400.webp
-  key       String   @unique
+  key       String          @unique
   width     Int
   height    Int
-  sortOrder Int      @default(0)
+  sortOrder Int             @default(0)
   // D-148/D-154: صورة بخلفية حقيقية تُعرض كاملة (الافتراضي — صور المحل مصوّرة بخلفيتها)؛
   // false = صورة مقصوصة الخلفية تُعرض بهامش على أبيض
-  fullBleed Boolean  @default(true)
+  fullBleed Boolean         @default(true)
   // صورة لون معيّن (D-176): يكفي أي صنف بذلك اللون — اختيار اللون في المتجر يعرضها. null = لكل الألوان
   variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   variantId String?
-  createdAt DateTime @default(now())
+  createdAt DateTime        @default(now())
 
   @@index([productId, sortOrder])
 }

@@ -15,8 +15,8 @@ export type GalleryImage = {
   height: number;
   /** صورة كاملة بلا منصة (D-148) */
   fullBleed?: boolean;
-  /** صورة لون معيّن (D-176) */
-  colorKey?: string | null;
+  /** صورة لون معيّن (D-176/D-177): معرّف قيمة اللون */
+  colorId?: string | null;
 };
 
 export interface GalleryLabels {
@@ -64,8 +64,8 @@ export function Gallery({ images, alt, labels }: { images: GalleryImage[]; alt: 
   // اختيار لون في VariantPicker ← أول صورة بذلك اللون (إن وُجدت؛ وإلا تبقى الصورة الحالية)
   useEffect(
     () =>
-      onColor((key) => {
-        const i = images.findIndex((img) => img.colorKey === key);
+      onColor((colorId) => {
+        const i = images.findIndex((img) => img.colorId === colorId);
         if (i >= 0) setActive(i);
       }),
     [images],

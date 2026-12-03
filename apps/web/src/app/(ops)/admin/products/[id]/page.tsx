@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { listOccasionOptions } from "@/lib/occasions";
+import { optionValuesForForm } from "@/lib/options";
 import {
   PRODUCT_TYPE_LABELS,
   READINESS_LABELS,
@@ -35,7 +36,11 @@ export default async function ProductPage({
   const [{ id }, { created }] = await Promise.all([params, searchParams]);
   const product = await getProduct(id);
   if (!product) notFound();
-  const [categories, occasions] = await Promise.all([listCategoryOptions(product.categoryId), listOccasionOptions()]);
+  const [categories, occasions, options] = await Promise.all([
+    listCategoryOptions(product.categoryId),
+    listOccasionOptions(),
+    optionValuesForForm(),
+  ]);
 
   const canEdit = roleCan(session.user.role, { product: ["update"] });
   const canArchive = roleCan(session.user.role, { product: ["delete"] });
@@ -85,7 +90,7 @@ export default async function ProductPage({
           fullBleed: img.fullBleed,
           variantId: img.variantId,
         }))}
-        colors={colorSwatches(product.variants)}
+        colors={colorSwatches(product.variants.map((v) => ({ ...v, colorHex: v.colorValue?.colorHex ?? null })))}
       />
 
       <ProductForm
@@ -95,6 +100,7 @@ export default async function ProductPage({
         typeLabels={PRODUCT_TYPE_LABELS}
         unitLabels={STOCK_UNIT_LABELS}
         canEdit={canEdit}
+        options={options}
         notice={created ? "تمت إضافة المنتج." : undefined}
         initial={{
           nameAr: product.nameAr,
@@ -117,8 +123,10 @@ export default async function ProductPage({
             barcode: v.barcode,
             size: v.size,
             color: v.color,
-            colorHex: v.colorHex,
             volume: v.volume,
+            colorId: v.colorValueId,
+            sizeId: v.sizeValueId,
+            volumeId: v.volumeValueId,
             isActive: v.isActive,
           })),
         }}
