@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  colorKey,
+  colorSwatches,
   dec,
   isBannerDay,
   isLowStock,
@@ -87,6 +89,8 @@ export interface StoreProductCard {
   imageUrl: string | null;
   /** صورة كاملة بلا منصة (D-148). */
   imageFull: boolean;
+  /** ألوان المنتج المتوفرة (D-176): عددها ودرجات أول 5 لها درجة — null إن كان لوناً واحداً أو بلا ألوان. */
+  colors: { count: number; dots: string[] } | null;
   createdAt: Date;
 }
 
@@ -99,7 +103,11 @@ function cardSelect(sellable: Prisma.ProductVariantWhereInput) {
     createdAt: true,
     category: { select: { nameAr: true, nameEn: true } },
     images: { orderBy: { sortOrder: "asc" }, take: 1, select: { key: true, fullBleed: true } },
-    variants: { where: sellable, select: { id: true, priceSdg: true } },
+    variants: {
+      where: sellable,
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, priceSdg: true, color: true, colorHex: true },
+    },
   } satisfies Prisma.ProductSelect;
 }
 
@@ -118,8 +126,15 @@ function toCard(locale: Locale, p: CardRow): StoreProductCard {
     defaultVariantId: cheapest.id,
     imageUrl: image ? imageUrl(image.key, "thumb") : null,
     imageFull: image?.fullBleed ?? false,
+    colors: cardColors(p.variants),
     createdAt: p.createdAt,
   };
+}
+
+function cardColors(variants: CardRow["variants"]): StoreProductCard["colors"] {
+  const swatches = colorSwatches(variants);
+  if (swatches.length < 2) return null;
+  return { count: swatches.length, dots: swatches.flatMap((c) => (c.hex ? [c.hex] : [])).slice(0, 5) };
 }
 
 export type StoreSort = "newest" | "price-asc" | "price-desc";
@@ -164,6 +179,10 @@ export interface StoreVariant {
   label: string;
   size: string | null;
   color: string | null;
+  /** درجة اللون (D-176) — دائرة بجانب الاسم */
+  colorHex: string | null;
+  /** مفتاح مطابقة اللون مع صوره */
+  colorKey: string | null;
   volume: string | null;
   priceSdg: string;
   /** «كمية محدودة»: المتاح عند حد التنبيه أو أقل (D-103). العدد نفسه لا يُرسل. */
@@ -176,7 +195,16 @@ export interface StoreProduct {
   description: string | null;
   category: { slug: string; name: string };
   occasions: { slug: string; name: string }[];
-  images: { full: string; medium: string; thumb: string; width: number; height: number; fullBleed: boolean }[];
+  images: {
+    full: string;
+    medium: string;
+    thumb: string;
+    width: number;
+    height: number;
+    fullBleed: boolean;
+    /** صورة لون معيّن (D-176) — null = لكل الألوان */
+    colorKey: string | null;
+  }[];
   variants: StoreVariant[];
 }
 
@@ -197,17 +225,21 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
         orderBy: { occasion: { sortOrder: "asc" } },
         select: { occasion: { select: { slug: true, nameAr: true, nameEn: true } } },
       },
-      images: { orderBy: { sortOrder: "asc" }, select: { key: true, width: true, height: true, fullBleed: true } },
+      images: {
+        orderBy: { sortOrder: "asc" },
+        select: { key: true, width: true, height: true, fullBleed: true, variant: { select: { color: true } } },
+      },
       variants: {
         where: sellable,
         orderBy: { sortOrder: "asc" },
-        select: { id: true, size: true, color: true, volume: true, priceSdg: true },
+        select: { id: true, size: true, color: true, colorHex: true, volume: true, priceSdg: true },
       },
     },
   });
   if (!p) return null;
   const available = await availableQtyByVariant(p.variants.map((v) => v.id));
   const { lowStockQty } = await getStockSettings();
+  const swatchHex = new Map(colorSwatches(p.variants).map((c) => [colorKey(c.color)!, c.hex]));
   return {
     id: p.id,
     name: nameOf(locale, p.nameAr, p.nameEn),
@@ -222,12 +254,16 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
       width: i.width,
       height: i.height,
       fullBleed: i.fullBleed,
+      colorKey: colorKey(i.variant?.color),
     })),
     variants: p.variants.map((v) => ({
       id: v.id,
       label: [v.volume, v.size, v.color].filter(Boolean).join(" · "),
       size: v.size,
       color: v.color,
+      // درجة اللون من أي صنف بنفس اللون (أحمر 3غ وأحمر 5غ)
+      colorHex: v.colorHex ?? swatchHex.get(colorKey(v.color) ?? "") ?? null,
+      colorKey: colorKey(v.color),
       volume: v.volume,
       priceSdg: dec(v.priceSdg?.toString() ?? "0").toFixed(0),
       limited: isLowStock(available.get(v.id) ?? 0, p.lowStockQty?.toString() ?? null, lowStockQty),

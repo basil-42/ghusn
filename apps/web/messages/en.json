@@ -68,6 +68,7 @@
     "volume": "Volume",
     "size": "Size",
     "color": "Colour",
+    "colors": "{count, plural, one {# colour} other {# colours}}",
     "option": "Option",
     "description": "Description",
     "backTo": "Back to {category}",

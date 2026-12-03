@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState, type TouchEvent } from "react";
 import { stageBox, stageImg } from "@/lib/product-stage";
+import { onColor } from "./color-sync";
 
 export type GalleryImage = {
   full: string;
@@ -14,6 +15,8 @@ export type GalleryImage = {
   height: number;
   /** صورة كاملة بلا منصة (D-148) */
   fullBleed?: boolean;
+  /** صورة لون معيّن (D-176) */
+  colorKey?: string | null;
 };
 
 export interface GalleryLabels {
@@ -57,6 +60,16 @@ export function Gallery({ images, alt, labels }: { images: GalleryImage[]; alt: 
   const go = (n: number) => setActive(((n % count) + count) % count);
   const swipe = useSwipe((d) => go(active + d), rtl);
   const many = count > 1;
+
+  // اختيار لون في VariantPicker ← أول صورة بذلك اللون (إن وُجدت؛ وإلا تبقى الصورة الحالية)
+  useEffect(
+    () =>
+      onColor((key) => {
+        const i = images.findIndex((img) => img.colorKey === key);
+        if (i >= 0) setActive(i);
+      }),
+    [images],
+  );
 
   useEffect(() => {
     const d = dialog.current;

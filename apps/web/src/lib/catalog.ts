@@ -171,6 +171,15 @@ const variantInput = z.object({
   id: z.string().optional(),
   size: optional(40),
   color: optional(40),
+  /** درجة اللون للمتجر (D-176) — تُحفظ فقط إن كان للصنف لون. */
+  colorHex: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, "درجة اللون غير صحيحة")
+    .nullish()
+    .transform((v) => v?.toUpperCase() || null)
+    // غائب = بلا تغيير (الإنشاء السريع والاستيراد لا يعرفانه)
+    .optional(),
   volume: optional(40),
   barcode: optional(40),
   isActive: z.boolean().default(true),
@@ -306,6 +315,7 @@ export async function createProduct(input: ProductInput, userId: string): Promis
             barcode: v.barcode ?? (await nextInternalBarcode(tx)),
             size: v.size,
             color: v.color,
+            colorHex: v.color ? v.colorHex : null,
             volume: v.volume,
             isActive: v.isActive,
             sortOrder: v.index,
@@ -405,10 +415,19 @@ export async function updateProduct(id: string, input: ProductInput): Promise<vo
       const removed = existing.variants.filter((v) => !keptIds.has(v.id)).map((v) => v.id);
       if (removed.length) {
         await tx.productVariant.updateMany({ where: { id: { in: removed } }, data: { deletedAt: new Date() } });
+        // صور لون صنف حُذف تصير «لكل الألوان» (D-176)
+        await tx.productImage.updateMany({ where: { variantId: { in: removed } }, data: { variantId: null } });
       }
 
       for (const v of variants) {
-        const data = { size: v.size, color: v.color, volume: v.volume, isActive: v.isActive, sortOrder: v.index };
+        const data = {
+          size: v.size,
+          color: v.color,
+          colorHex: v.color ? v.colorHex : null,
+          volume: v.volume,
+          isActive: v.isActive,
+          sortOrder: v.index,
+        };
         if (v.id) {
           // باركود فارغ عند التعديل = إبقاء الحالي
           await tx.productVariant.update({

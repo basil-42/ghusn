@@ -113,3 +113,37 @@ export function storeReadiness(p: StoreReadinessInput): StoreReadinessItem[] {
   };
   return STORE_READINESS_ITEMS.filter((k) => missing[k]);
 }
+
+/** مفتاح مقارنة اسم اللون: «أحمر » و«احمر» نفس اللون (D-176). */
+export function colorKey(color?: string | null): string | null {
+  const c = clean(color);
+  return c ? normalizeArabic(c) : null;
+}
+
+export interface ColorSwatch {
+  /** اسم اللون كما كُتب أول مرة */
+  color: string;
+  /** درجة اللون (#RRGGBB) — أول صنف بهذا اللون له درجة، أو null */
+  hex: string | null;
+  /** أول صنف بهذا اللون — تُربط به الصور */
+  variantId: string;
+}
+
+/**
+ * ألوان المنتج المختلفة بترتيب الأصناف (D-176): منتج «أحمر 3غ، أحمر 5غ، وردي 3غ» له لونان.
+ * الأصناف بلا لون لا تدخل.
+ */
+export function colorSwatches(
+  variants: readonly { id: string; color?: string | null; colorHex?: string | null }[],
+): ColorSwatch[] {
+  const byKey = new Map<string, ColorSwatch>();
+  for (const v of variants) {
+    const color = clean(v.color);
+    if (!color) continue;
+    const key = normalizeArabic(color);
+    const found = byKey.get(key);
+    if (!found) byKey.set(key, { color, hex: v.colorHex ?? null, variantId: v.id });
+    else if (!found.hex && v.colorHex) found.hex = v.colorHex;
+  }
+  return [...byKey.values()];
+}
