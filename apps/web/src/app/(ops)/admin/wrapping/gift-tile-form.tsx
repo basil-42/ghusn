@@ -29,8 +29,8 @@ export function GiftTileForm({ imageUrl }: { imageUrl: string | null }) {
         ) : null}
       </span>
       <span className="text-xs text-muted-foreground">
-        عريضة 1200×600 (هدية مغلّفة مع بطاقة)، اتركي جهة النص (اليمين) هادئة. منفصلة عن صور الأنماط. بلا صورة تظهر
-        البطاقة بالنص فقط.
+        عريضة 1200×600 (هدية مغلّفة مع بطاقة)، الهدية يساراً واليمين فارغ للنص (بالعربي والإنجليزي). منفصلة عن صور
+        الأنماط. بلا صورة تظهر البطاقة بالنص فقط.
       </span>
       <Button type="submit" variant="outline" disabled={pending} className="self-start">
         {pending ? "جارٍ الحفظ…" : "حفظ الصورة"}
