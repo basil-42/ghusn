@@ -25,6 +25,7 @@ import { getMeta, nextLocalNumber, pendingCount, posDb, searchCatalog } from "@/
 import { usePosSync } from "@/lib/pos-offline/use-pos-sync";
 import type { ReceiptSettings } from "@/lib/settings";
 import { ScanButton, type ScanFeedback } from "@/components/admin/scan-button";
+import { cleanScan } from "@/lib/scanner-input";
 import {
   sharedBarcodeMessageAction,
   createSaleAction,
@@ -135,7 +136,8 @@ export function PosTerminal({
   }
 
   function scan() {
-    const q = query.trim();
+    // قارئ الباركود مع لوحة مفاتيح عربية يرسل ١٢٣ (D-179)
+    const q = cleanScan(query);
     if (!q) return;
     startTransition(async () => {
       const items = await lookup(q);

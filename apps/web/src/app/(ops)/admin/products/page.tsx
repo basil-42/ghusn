@@ -18,6 +18,9 @@ import {
 } from "@/lib/catalog";
 import { imageUrl } from "@/lib/product-images";
 import { PageHeader } from "@/components/admin/page-header";
+import { redirect } from "next/navigation";
+import { findBarcodeOwner, findSharedBarcode } from "@/lib/barcode-lookup";
+import { cleanScan } from "@/lib/scanner-input";
 import { ProductSearchScan } from "./search-scan";
 
 export const metadata: Metadata = { title: "المنتجات | غصن" };
@@ -28,6 +31,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const session = await requirePermission({ product: ["read"] });
   const { q = "", category = "", page: pageParam, incomplete: incompleteParam } = await searchParams;
   const incomplete = incompleteParam === "1";
+  // قارئ الباركود في البحث (D-179): باركود مسجّل يفتح منتجه مباشرة (والمكرر بين ألوان يفتح منتجه)
+  const code = cleanScan(q);
+  const looksLikeBarcode = /^[A-Za-z0-9-]{4,32}$/.test(code);
+  if (looksLikeBarcode) {
+    const [owner, shared] = await Promise.all([findBarcodeOwner(code), findSharedBarcode(code)]);
+    const target = owner?.productId ?? shared?.productId;
+    if (target) redirect(`/admin/products/${target}`);
+  }
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
   const [categories, { items, total, pages }, incompleteCount] = await Promise.all([
     listCategories(),
@@ -108,8 +119,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           <EmptyState
             icon={Search}
             title="لا توجد نتائج مطابقة."
-            hint="جرّبي كلمة أخرى أو جزءاً من الاسم أو الباركود، أو أزيلي الفلتر."
-            action={{ href: "/admin/products", label: "عرض كل المنتجات" }}
+            hint={
+              canCreate && /^\d{6,}$/.test(code)
+                ? `الباركود ${code} غير مسجّل لأي منتج.`
+                : "جرّبي كلمة أخرى أو جزءاً من الاسم أو الباركود، أو أزيلي الفلتر."
+            }
+            action={
+              canCreate && /^\d{6,}$/.test(code)
+                ? { href: `/admin/products/new?barcode=${encodeURIComponent(code)}`, label: "إضافة منتج بهذا الباركود" }
+                : { href: "/admin/products", label: "عرض كل المنتجات" }
+            }
           />
         ) : (
           <EmptyState

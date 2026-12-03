@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import type { ProductInput } from "@/lib/catalog";
 import type { BarcodeOwner } from "@/lib/barcode-lookup";
 import type { OptionValueView } from "@/lib/options";
+import { cleanScan, createScannerDetector } from "@/lib/scanner-input";
 import { OptionPicker } from "./option-picker";
 import { checkBarcodeAction, saveProduct, type BarcodeCheckResult, type ProductFormState } from "./actions";
 
@@ -471,13 +472,16 @@ function BarcodeField({
   className?: string;
 }) {
   const [scanned, setScanned] = useState(false);
+  const detector = useRef(createScannerDetector());
+  const skipBlur = useRef(false);
   const [check, setCheck] = useState<BarcodeCheck>({ state: "idle" });
   const [dup, setDup] = useState<BarcodeOwner | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
-  async function verify(raw: string) {
-    const code = raw.trim();
+  async function verify(raw: string, fromScanner = false) {
+    if (fromScanner) setScanned(true);
+    const code = cleanScan(raw);
     if (!code || code === current) {
       setCheck({ state: "idle" });
       return;
@@ -506,11 +510,30 @@ function BarcodeField({
           id={id}
           value={value ?? ""}
           onChange={(e) => {
-            onChange(e.target.value || null);
+            onChange(cleanScan(e.target.value) || null);
             setScanned(false);
             setCheck({ state: "idle" });
           }}
-          onBlur={(e) => void verify(e.target.value)}
+          onKeyDown={(e) => {
+            detector.current.key(e);
+            // قارئ الباركود يضغط Enter (D-179): فحص الرقم والانتقال لخانة الصنف التالي — لا حفظ للنموذج
+            if (e.key === "Enter") {
+              e.preventDefault();
+              const fromScanner = detector.current.isScanner();
+              detector.current.reset();
+              setScanned(fromScanner);
+              skipBlur.current = true;
+              void verify(e.currentTarget.value, fromScanner);
+              focusNextBarcode(e.currentTarget);
+            }
+          }}
+          onBlur={(e) => {
+            if (skipBlur.current) {
+              skipBlur.current = false;
+              return;
+            }
+            void verify(e.target.value);
+          }}
           placeholder={current ?? "يُولَّد تلقائياً"}
           dir="ltr"
           inputMode="numeric"
@@ -615,4 +638,10 @@ function RelabelNotice({ items }: { items: { variantId: string; label: string; q
       </div>
     </Alert>
   );
+}
+
+/** المؤشر إلى خانة باركود الصنف التالي — مسح علب الألوان واحدة بعد الأخرى بالقارئ (D-179) */
+function focusNextBarcode(current: HTMLInputElement) {
+  const all = Array.from(current.form?.querySelectorAll<HTMLInputElement>("input[id^='barcode-']") ?? []);
+  all[all.indexOf(current) + 1]?.focus();
 }
