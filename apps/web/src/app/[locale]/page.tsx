@@ -322,7 +322,8 @@ function PhotoTile({
           />
           <span
             aria-hidden
-            className="absolute inset-0 -z-10 bg-linear-to-l from-forest/90 via-forest/55 via-45% to-forest/15 ltr:bg-linear-to-r"
+            // الداكن على يمين الصورة في اللغتين (D-180): الصور تُصوَّر والهدية يساراً واليمين فارغ للنص
+            className="absolute inset-0 -z-10 bg-linear-to-l from-forest/90 via-forest/55 via-45% to-forest/15"
           />
         </>
       ) : null}
@@ -335,11 +336,15 @@ function PhotoTile({
           {badge}
         </span>
       ) : null}
-      <span className={`text-[13px] ${image ? "text-ivory/90" : "text-muted-foreground"}`}>{eyebrow}</span>
-      <b className="font-display text-xl leading-snug">{title}</b>
-      {meta ? <span className={`text-xs ${image ? "text-ivory/85" : "text-muted-foreground"}`}>{meta}</span> : null}
-      <span className="mt-0.5 flex items-center gap-1 text-[13px] font-semibold">
-        {cta} <Arrow aria-hidden className="size-3.5" />
+      {/* النص في يمين الصورة ومحاذى لليمين في اللغتين (D-180) — فيزيائي عمداً: بالإنجليزي يأخذ نفس مساحة
+          العربي الفارغة ولا يقع فوق الهدية (الصور لا تُعكس — عليها شعار غصن) */}
+      <span className="ml-auto flex max-w-[62%] min-w-0 flex-col items-end gap-0.5 text-right">
+        <span className={`text-[13px] ${image ? "text-ivory/90" : "text-muted-foreground"}`}>{eyebrow}</span>
+        <b className="font-display text-xl leading-snug">{title}</b>
+        {meta ? <span className={`text-xs ${image ? "text-ivory/85" : "text-muted-foreground"}`}>{meta}</span> : null}
+        <span className="mt-0.5 flex items-center gap-1 text-[13px] font-semibold">
+          {cta} <Arrow aria-hidden className="size-3.5" />
+        </span>
       </span>
     </Link>
   );
