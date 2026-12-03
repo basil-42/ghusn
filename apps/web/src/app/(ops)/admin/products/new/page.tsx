@@ -7,8 +7,9 @@ import { PageHeader } from "@/components/admin/page-header";
 
 export const metadata: Metadata = { title: "إضافة منتج | غصن" };
 
-export default async function NewProductPage() {
+export default async function NewProductPage({ searchParams }: { searchParams: Promise<{ barcode?: string }> }) {
   await requirePermission({ product: ["create"] });
+  const { barcode } = await searchParams;
   const [categories, occasions] = await Promise.all([listCategoryOptions(), listOccasionOptions()]);
 
   return (
@@ -25,6 +26,7 @@ export default async function NewProductPage() {
         typeLabels={PRODUCT_TYPE_LABELS}
         unitLabels={STOCK_UNIT_LABELS}
         canEdit
+        initialBarcode={typeof barcode === "string" ? barcode.trim().slice(0, 32) || undefined : undefined}
       />
     </div>
   );

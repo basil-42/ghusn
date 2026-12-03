@@ -24,6 +24,7 @@ import { Receipt, type ReceiptData } from "@/components/receipt";
 import { getMeta, nextLocalNumber, pendingCount, posDb, searchCatalog } from "@/lib/pos-offline/db";
 import { usePosSync } from "@/lib/pos-offline/use-pos-sync";
 import type { ReceiptSettings } from "@/lib/settings";
+import { ScanButton, type ScanFeedback } from "@/components/admin/scan-button";
 import { createSaleAction, findItemsAction, lookupCustomerAction, type CustomerCard } from "./actions";
 
 type Mode = "amount" | "percent";
@@ -85,12 +86,14 @@ export function PosTerminal({
   // إيصال فاتورة حُفظت على الجهاز دون اتصال (D-82)
   const [localReceipt, setLocalReceipt] = useState<{ data: ReceiptData; settings: ReceiptSettings } | null>(null);
 
-  function add(item: PosItem) {
+  /** يضيف الصنف للسلة؛ يُرجع نص الخطأ (يظهر أيضاً فوق الكاميرا في المسح المتتالي) أو null. */
+  function add(item: PosItem, refocus = true): string | null {
     setChoices([]);
     setQuery("");
     if (!item.priceSdg) {
-      setMessage({ kind: "error", text: `${item.label}: لا سعر له بعد — اطلبي من المديرة اعتماد سعره.` });
-      return;
+      const text = `${item.label}: لا سعر له بعد — اطلبي من المديرة اعتماد سعره.`;
+      setMessage({ kind: "error", text });
+      return text;
     }
     // رصيد لا يكفي = لا بيع حتى يُضاف للمخزون (D-150)
     const inCart = cart.find((l) => l.variantId === item.variantId);
@@ -100,7 +103,7 @@ export function PosTerminal({
         .gt(item.stockQty)
     ) {
       setMessage({ kind: "error", text: outOfStockText(item) });
-      return;
+      return outOfStockText(item);
     }
     setMessage(null);
     setCart((c) => {
@@ -108,20 +111,39 @@ export function PosTerminal({
       if (found) return c.map((l) => (l === found ? { ...l, qty: dec(num(l.qty)).plus(1).toFixed() } : l));
       return [...c, { ...item, qty: "1", discountMode: "amount", discount: "" }];
     });
-    scanRef.current?.focus();
+    if (refocus) scanRef.current?.focus();
+    return null;
+  }
+
+  // البحث في نسخة الجهاز أولاً (فوري ويعمل دون اتصال)، ثم الخادم لصنف جديد لم يُنسخ بعد
+  async function lookup(q: string) {
+    let items = await searchCatalog(q);
+    if (items.length === 0 && navigator.onLine) items = await findItemsAction(q).catch(() => []);
+    return items;
   }
 
   function scan() {
     const q = query.trim();
     if (!q) return;
     startTransition(async () => {
-      // البحث في نسخة الجهاز أولاً (فوري ويعمل دون اتصال)، ثم الخادم لصنف جديد لم يُنسخ بعد
-      let items = await searchCatalog(q);
-      if (items.length === 0 && navigator.onLine) items = await findItemsAction(q).catch(() => []);
+      const items = await lookup(q);
       if (items.length === 1 && items[0]) add(items[0]);
       else if (items.length === 0) setMessage({ kind: "error", text: `لا يوجد صنف بـ «${q}».` });
       else setChoices(items);
     });
+  }
+
+  // مسح متتالٍ بكاميرا الجوال (D-175): كل باركود يُضاف للسلة والكاميرا تبقى مفتوحة؛ النتيجة تظهر فوقها
+  async function cameraScan(code: string): Promise<ScanFeedback> {
+    const items = await lookup(code);
+    const exact = items.length === 1 ? items[0] : items.find((i) => i.barcode === code);
+    if (!exact) {
+      const text = items.length ? `«${code}» يطابق أكثر من صنف — اختاريه بالبحث.` : `لا يوجد صنف بـ «${code}».`;
+      setMessage({ kind: "error", text });
+      return { text, error: true };
+    }
+    const error = add(exact, false);
+    return error ? { text: error, error: true } : { text: `✓ ${exact.label}` };
   }
 
   const update = (id: string, patch: Partial<CartLine>) =>
@@ -364,8 +386,15 @@ export function PosTerminal({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="امسحي الباركود أو ابحثي بالاسم"
             aria-label="مسح أو بحث"
-            className="min-h-14 ps-12 text-lg"
+            className="min-h-14 ps-12 pe-16 text-lg"
             autoFocus
+          />
+          <ScanButton
+            continuous
+            onCode={cameraScan}
+            onManual={() => scanRef.current?.focus()}
+            title="مسح متتالٍ بالكاميرا"
+            className="absolute end-1.5 top-1/2 min-h-11 -translate-y-1/2"
           />
           {choices.length ? (
             <ul className="absolute inset-x-0 top-full z-10 mt-1 max-h-80 overflow-auto rounded-xl border border-border bg-card shadow-lg">

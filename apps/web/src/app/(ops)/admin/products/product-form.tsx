@@ -1,13 +1,18 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
-import { useActionState, useState, useTransition } from "react";
+import { plainNumber } from "@ghusn/core";
+import { CircleCheck, Plus, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useActionState, useRef, useState, useTransition } from "react";
+import { ScanButton } from "@/components/admin/scan-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ProductInput } from "@/lib/catalog";
-import { saveProduct, type ProductFormState } from "./actions";
+import type { BarcodeOwner } from "@/lib/barcode-lookup";
+import { checkBarcodeAction, saveProduct, type BarcodeCheckResult, type ProductFormState } from "./actions";
 
 type WrapSize = "SMALL" | "MEDIUM" | "LARGE" | "NONE";
 const WRAP_LABELS: Record<WrapSize, string> = { SMALL: "صغير", MEDIUM: "وسط", LARGE: "كبير", NONE: "لا يُغلّف" };
@@ -25,6 +30,8 @@ export interface ProductFormProps {
   canEdit: boolean;
   /** رسالة أولية (مثل «تمت إضافة المنتج») تختفي عند أول حفظ. */
   notice?: string;
+  /** باركود ممسوح من بحث المنتجات «غير موجود — إضافة منتج بهذا الباركود» (D-175). */
+  initialBarcode?: string;
 }
 
 let counter = 0;
@@ -46,6 +53,7 @@ export function ProductForm({
   initial,
   canEdit,
   notice,
+  initialBarcode,
 }: ProductFormProps) {
   const [state, action] = useActionState<ProductFormState, unknown>(saveProduct.bind(null, productId), {});
   const [pending, startTransition] = useTransition();
@@ -65,7 +73,7 @@ export function ProductForm({
   const [variants, setVariants] = useState<Variant[]>(() =>
     initial?.variants.length
       ? initial.variants.map((v) => ({ ...v, barcode: null, currentBarcode: v.barcode ?? undefined }))
-      : [newVariant()],
+      : [{ ...newVariant(), barcode: initialBarcode ?? null }],
   );
   const [lowStock, setLowStock] = useState(initial?.lowStockQty ?? "");
   const [wrapSize, setWrapSize] = useState<WrapSize | "">(initial?.wrapSize ?? "");
@@ -312,13 +320,11 @@ export function ProductForm({
               ) : v.sku ? (
                 <p className="text-sm text-muted-foreground sm:col-span-4">SKU: {v.sku}</p>
               ) : null}
-              <SmallField
-                label="الباركود"
+              <BarcodeField
+                id={`barcode-${v.key}`}
+                productId={productId}
                 value={v.barcode}
-                placeholder={v.currentBarcode ?? "يُولَّد تلقائياً"}
-                dir="ltr"
-                inputMode="numeric"
-                hint={v.currentBarcode ? "اتركيه فارغاً للإبقاء على الحالي" : undefined}
+                current={v.currentBarcode}
                 onChange={(x) => setVariant(v.key, { barcode: x })}
                 className={multi ? "" : "sm:col-span-2"}
               />
@@ -378,6 +384,130 @@ function Check({
       />
       <span>{children}</span>
     </label>
+  );
+}
+
+type BarcodeCheck = { state: "idle" | "checking" } | { state: "done"; result: BarcodeCheckResult };
+
+/**
+ * خانة الباركود (D-175): كتابة أو زر «مسح» بالكاميرا، وفحص فوري للصيغة والتكرار. باركود مسجّل لمنتج آخر
+ * يفتح نافذة «مسجّل مسبقاً» مع «فتح المنتج» — لا يُنشأ منتج مكرر. فارغ = باركود داخلي يُولَّد عند الحفظ.
+ */
+function BarcodeField({
+  id,
+  productId,
+  value,
+  current,
+  onChange,
+  className,
+}: {
+  id: string;
+  productId: string | null;
+  value: string | null | undefined;
+  current?: string;
+  onChange: (v: string | null) => void;
+  className?: string;
+}) {
+  const [check, setCheck] = useState<BarcodeCheck>({ state: "idle" });
+  const [dup, setDup] = useState<BarcodeOwner | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+
+  async function verify(raw: string) {
+    const code = raw.trim();
+    if (!code || code === current) {
+      setCheck({ state: "idle" });
+      return;
+    }
+    setCheck({ state: "checking" });
+    const result = await checkBarcodeAction(code, productId).catch((): BarcodeCheckResult => ({
+      ok: false,
+      error: "تعذّر الفحص — تحقّقي من الاتصال.",
+    }));
+    setCheck({ state: "done", result });
+    if (result.ok) {
+      onChange(result.code);
+      if (result.owner) setDup(result.owner);
+    }
+  }
+
+  const result = check.state === "done" ? check.result : null;
+  return (
+    <div className={`flex min-w-0 flex-col gap-1.5 ${className ?? ""}`}>
+      <label htmlFor={id} className="text-sm font-semibold">
+        الباركود
+      </label>
+      <div className="flex gap-2">
+        <Input
+          ref={input}
+          id={id}
+          value={value ?? ""}
+          onChange={(e) => {
+            onChange(e.target.value || null);
+            setCheck({ state: "idle" });
+          }}
+          onBlur={(e) => void verify(e.target.value)}
+          placeholder={current ?? "يُولَّد تلقائياً"}
+          dir="ltr"
+          inputMode="numeric"
+          className="min-w-0 flex-1"
+        />
+        <ScanButton
+          label="مسح"
+          onCode={(code) => {
+            onChange(code);
+            void verify(code);
+          }}
+          onManual={() => input.current?.focus()}
+        />
+      </div>
+      {check.state === "checking" ? (
+        <span className="text-xs text-muted-foreground">جارٍ الفحص…</span>
+      ) : result && !result.ok ? (
+        <span className="text-xs font-semibold text-destructive">{result.error}</span>
+      ) : result?.ok && result.owner ? (
+        <span className="text-xs font-semibold text-destructive">
+          مسجّل لـ «{result.owner.name}» — لا يمكن استخدامه مرة أخرى.
+        </span>
+      ) : result?.ok ? (
+        <span className="flex items-center gap-1 text-xs font-semibold text-forest">
+          <CircleCheck aria-hidden className="size-3.5" />
+          {result.internal ? "باركود داخلي صحيح وغير مستخدم" : "باركود مصنع صحيح وغير مستخدم"}
+        </span>
+      ) : (
+        <span className="text-xs text-muted-foreground">
+          {current
+            ? "اتركيه فارغاً للإبقاء على الحالي."
+            : "امسحي باركود المصنع، أو اتركيه فارغاً لباركود داخلي يبدأ بـ 200."}
+        </span>
+      )}
+      <ConfirmDialog
+        open={!!dup}
+        title="هذا الباركود مسجّل مسبقاً"
+        description="لكل منتج باركود واحد لا يتكرر. افتحي المنتج الموجود بدل إنشاء منتج مكرر."
+        summary={
+          dup
+            ? [
+                { label: "المنتج", value: dup.variant ? `${dup.name} — ${dup.variant}` : dup.name },
+                { label: "SKU", value: <span dir="ltr">{dup.sku}</span> },
+                { label: "في المخزون", value: dup.archived ? "مؤرشف" : plainNumber(dup.stockQty) },
+              ]
+            : undefined
+        }
+        confirmLabel="فتح المنتج"
+        onConfirm={() => {
+          const target = dup;
+          setDup(null);
+          if (target) router.push(`/admin/products/${target.productId}`);
+        }}
+        onCancel={() => {
+          setDup(null);
+          onChange(null);
+          setCheck({ state: "idle" });
+          input.current?.focus();
+        }}
+      />
+    </div>
   );
 }
 

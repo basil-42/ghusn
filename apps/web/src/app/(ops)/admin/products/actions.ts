@@ -1,5 +1,6 @@
 "use server";
 
+import { checkBarcode, isInternalBarcode } from "@ghusn/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { changesLine, diffFields, recordAudit } from "@/lib/audit";
@@ -13,6 +14,7 @@ import {
   updateProduct,
 } from "@/lib/catalog";
 import { requirePermission } from "@/lib/auth/session";
+import { findBarcodeOwner, type BarcodeOwner } from "@/lib/barcode-lookup";
 import { flash } from "@/lib/flash";
 
 export type ProductFormState = { error?: string; success?: string };
@@ -80,4 +82,32 @@ export async function archiveProductAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/products");
   await flash("أُرشف المنتج — يبقى في السجلات والتقارير.");
   redirect("/admin/products");
+}
+
+export type BarcodeCheckResult =
+  { ok: false; error: string } | { ok: true; code: string; internal: boolean; owner: BarcodeOwner | null };
+
+/**
+ * فحص باركود مكتوب أو ممسوح قبل الحفظ (D-175): الصيغة ورقم التحقق، ومن يملكه. باركود المنتج نفسه
+ * (عند تعديله) لا يُعدّ مكرراً. يُستخدم أيضاً في البحث بالكاميرا لفتح المنتج.
+ */
+export async function checkBarcodeAction(input: string, productId: string | null): Promise<BarcodeCheckResult> {
+  await requirePermission({ product: ["read"] });
+  const check = checkBarcode(String(input ?? "").slice(0, 64));
+  if (!check.ok) {
+    return {
+      ok: false,
+      error:
+        check.reason === "CHECK_DIGIT"
+          ? "رقم التحقق غير صحيح — أعيدي المسح أو راجعي الأرقام."
+          : "الباركود أرقام أو حروف لاتينية (من 4 إلى 32).",
+    };
+  }
+  const owner = await findBarcodeOwner(check.value);
+  return {
+    ok: true,
+    code: check.value,
+    internal: isInternalBarcode(check.value),
+    owner: owner && owner.productId !== productId ? owner : null,
+  };
 }
