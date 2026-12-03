@@ -72,6 +72,11 @@ export function unlockAudio(): void {
       ctx.onstatechange = notifyAudio;
     }
     if (ctx.state === "suspended") void ctx.resume().then(notifyAudio, notifyAudio);
+    // Safari على iPhone لا يفتح الصوت فعلاً إلا بتشغيل شيء داخل الضغطة نفسها: نغمة صامتة بطول عيّنة واحدة
+    const silent = ctx.createBufferSource();
+    silent.buffer = ctx.createBuffer(1, 1, 22050);
+    silent.connect(ctx.destination);
+    silent.start(0);
   } catch {
     ctx = null;
   }
@@ -114,21 +119,26 @@ export function markUrgentChimed(at: number): void {
 }
 
 /**
- * يشغّل النغمة إن كان الصوت مفعّلاً في هذا التبويب (ضُغط فيه بعد فتحه) وغير مكتوم. يعيد هل رنّ.
- * Safari يعلّق الصوت أحياناً بعد إخفاء التبويب: نحاول استئنافه قبل الحكم.
+ * يشغّل النغمة إن كان الصوت مفعّلاً في هذا التبويب (ضُغط فيه بعد فتحه) وغير مكتوم.
+ * `onPlayed` يُستدعى حين ترنّ فعلاً — فوراً، أو بعد استئناف صوت علّقه المتصفح (Safari بعد إخفاء التبويب)،
+ * حتى يُسجَّل وقت الرنّة في الحالتين ولا تتكرر بعد 30 ثانية.
  */
-export function playChime(kind: Chime, force = false): boolean {
-  if (!ctx || (!force && isMuted())) return false;
+export function playChime(kind: Chime, force = false, onPlayed?: () => void): void {
+  if (!ctx || (!force && isMuted())) return;
   if (ctx.state !== "running") {
     // «suspended» أو «interrupted»: الاستئناف يعمل إن سبق تفعيل الصوت بضغطة
     void ctx
       .resume()
-      .then(() => ctx?.state === "running" && schedule(kind))
+      .then(() => {
+        if (ctx?.state !== "running") return;
+        schedule(kind);
+        onPlayed?.();
+      })
       .catch(() => {});
-    return false;
+    return;
   }
   schedule(kind);
-  return true;
+  onPlayed?.();
 }
 
 function schedule(kind: Chime): void {

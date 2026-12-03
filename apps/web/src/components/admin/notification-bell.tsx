@@ -27,7 +27,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelative } from "@/lib/format";
 import type { NotificationItem } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
-import { markUrgentChimed, playChime, setMuted, sharedLastUrgent, unlockAudio, useMuted } from "./chime";
+import { markUrgentChimed, playChime, setMuted, sharedLastUrgent, unlockAudio, useAudioReady, useMuted } from "./chime";
 import type { NavCounts } from "@/lib/admin-nav-model";
 import { setNavCounts } from "./nav-counts";
 
@@ -119,6 +119,16 @@ export function NotificationBell() {
   const [tab, setTab] = useState<Tab>("all");
   const [toast, setToast] = useState<NotificationItem | null>(null);
   const muted = useMuted();
+  const soundReady = useAudioReady();
+  const lastTest = useRef(0);
+  // زر «فعّلي الصوت»: يفتح الصوت ويُسمع نغمة تجربة مرة واحدة (اللمس والضغط قد يصلان معاً)
+  const enableSound = () => {
+    unlockAudio();
+    const now = Date.now();
+    if (now - lastTest.current < 1000) return;
+    lastTest.current = now;
+    setTimeout(() => playChime("important", true), 80);
+  };
   const seen = useRef(new Set<string>());
   const lastUrgentAt = useRef<number | null>(null);
   const firstPoll = useRef(true);
@@ -143,9 +153,12 @@ export function NotificationBell() {
     // تبويب آخر رنّ لنفس الدفعة قبل لحظات
     if (chime === "urgent" && shared !== null && now - shared < 20_000) chime = null;
     // ساعات الهدوء: العاجل فقط (D-109)
-    if (chime && !(data.quiet && chime === "important") && playChime(chime) && chime === "urgent") {
-      lastUrgentAt.current = now;
-      markUrgentChimed(now);
+    if (chime && !(data.quiet && chime === "important")) {
+      playChime(chime, false, () => {
+        if (chime !== "urgent") return;
+        lastUrgentAt.current = now;
+        markUrgentChimed(now);
+      });
     }
     const freshUrgent = data.items.find((n) => !seen.current.has(n.id) && n.priority === "URGENT" && !n.read);
     if (freshUrgent && !firstPoll.current) setToast(freshUrgent);
@@ -155,9 +168,10 @@ export function NotificationBell() {
 
   useEffect(() => {
     // أول ضغطة في الصفحة تفعّل الصوت (سياسة المتصفحات)
+    // (touchend وclick لـ Safari على iPhone: لا يعتبر pointerdown دائماً تفاعلاً يسمح بالصوت)
     const unlock = () => unlockAudio();
-    document.addEventListener("pointerdown", unlock);
-    document.addEventListener("keydown", unlock);
+    const GESTURES = ["pointerdown", "keydown", "touchend", "click"] as const;
+    for (const g of GESTURES) document.addEventListener(g, unlock);
     const first = setTimeout(poll, 0);
     const timer = setInterval(poll, POLL_MS);
     const onVisible = () => {
@@ -167,8 +181,7 @@ export function NotificationBell() {
     return () => {
       clearTimeout(first);
       clearInterval(timer);
-      document.removeEventListener("pointerdown", unlock);
-      document.removeEventListener("keydown", unlock);
+      for (const g of GESTURES) document.removeEventListener(g, unlock);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [poll]);
@@ -216,6 +229,23 @@ export function NotificationBell() {
 
   return (
     <div ref={root} className="relative flex items-center gap-1.5">
+      {/* المتصفح يوقف الصوت بعد كل فتح أو تحديث للصفحة حتى أول ضغطة: ننبّه بدل أن تفوت الرنّة بصمت */}
+      {!muted && !soundReady ? (
+        <button
+          type="button"
+          // عند لمس الإصبع لا عند رفعه: تفعيل الصوت يُخفي الزر قبل أن تكتمل الضغطة (click)؛ وclick للوحة المفاتيح
+          onPointerDown={enableSound}
+          onClick={enableSound}
+          aria-label="الصوت متوقف — اضغطي لتفعيل صوت التنبيهات"
+          title="الصوت متوقف — اضغطي لتفعيله"
+          className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-gold bg-gold/15 px-3 text-sm font-semibold text-warning motion-safe:animate-pulse"
+        >
+          <VolumeX aria-hidden className="size-4" />
+          <span aria-hidden className="hidden lg:inline">
+            فعّلي الصوت
+          </span>
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -348,7 +378,8 @@ export function NotificationBell() {
       {toast ? (
         <div
           role="status"
-          className="fixed start-4 bottom-4 z-50 flex w-[min(360px,calc(100vw-2rem))] items-center gap-3 rounded-2xl bg-forest p-4 text-ivory shadow-[0_12px_32px_rgb(47_59_44/0.3)] motion-safe:animate-fade-up"
+          // أسفل جهة النهاية (اليسار بالعربية) بعيداً عن القائمة الجانبية، وفوق الشريط السفلي على الجوال (D-173)
+          className="fixed end-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex w-[min(360px,calc(100vw-2rem))] items-center gap-3 rounded-2xl border border-gold/60 bg-forest p-4 text-ivory shadow-[0_16px_40px_rgb(47_59_44/0.45)] motion-safe:animate-fade-up md:bottom-6"
         >
           <Bell aria-hidden className="size-5 shrink-0 text-sand" />
           <button
