@@ -30,9 +30,10 @@ export async function startBarcodeReader(
     BarcodeFormat.UPC_A,
     BarcodeFormat.UPC_E,
     BarcodeFormat.CODE_128,
-    BarcodeFormat.CODE_39,
   ]);
   const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 });
+  // تأكيد القراءة (D-179): الرقم يُقبل حين يُقرأ مرتين متتاليتين — يمنع القراءات الجزئية الخاطئة
+  let candidate: { code: string; at: number } | null = null;
   let last: { code: string; at: number } | null = null;
   let live = true;
   try {
@@ -43,6 +44,9 @@ export async function startBarcodeReader(
         if (!result || !live) return;
         const code = result.getText().trim();
         const now = Date.now();
+        const confirmed = candidate && candidate.code === code && now - candidate.at < 1500;
+        candidate = { code, at: now };
+        if (!confirmed) return;
         const same = last && last.code === code && now - last.at < 1000;
         last = { code, at: now };
         if (same) return;

@@ -5,6 +5,7 @@ import { PackageCheck } from "lucide-react";
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { ScanButton } from "@/components/admin/scan-button";
 import { toast } from "@/components/ui/toast";
+import { cleanScan } from "@/lib/scanner-input";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -60,6 +61,7 @@ export function ReceiveForm({
   // مسح باركود (D-175): يقفز إلى بند الصنف ويبرزه ويضع المؤشر في «السليم المستلم» للتعديل
   const qtyInputs = useRef(new Map<string, HTMLInputElement>());
   const [found, setFound] = useState<string | null>(null);
+  const [scanQuery, setScanQuery] = useState("");
   function locate(code: string) {
     const c = code.trim().toUpperCase();
     const line = lines.find((l) => l.barcode?.toUpperCase() === c || l.sku.toUpperCase() === c);
@@ -144,9 +146,28 @@ export function ReceiveForm({
     <div className="flex flex-col gap-4">
       {state.error ? <Alert variant="destructive">{state.error}</Alert> : null}
       {lines.some((l) => l.barcode) ? (
-        <div className="flex items-center gap-3 rounded-xl border border-dashed border-border p-3">
-          <ScanButton onCode={locate} label="مسح" title="مسح باركود صنف للوصول إلى بنده" />
-          <p className="text-sm text-muted-foreground">امسحي باركود الصنف للانتقال إلى بنده مباشرة.</p>
+        // قارئ الباركود يكتب هنا ثم Enter (D-179)، أو زر الكاميرا
+        <div className="flex flex-col gap-2 rounded-xl border border-dashed border-border p-3">
+          <div className="flex gap-2">
+            <Input
+              value={scanQuery}
+              onChange={(e) => setScanQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                const code = cleanScan(scanQuery);
+                setScanQuery("");
+                if (code) locate(code);
+              }}
+              placeholder="امسحي الباركود أو اكتبيه"
+              aria-label="مسح باركود صنف للوصول إلى بنده"
+              dir="ltr"
+              inputMode="numeric"
+              className="min-w-0 flex-1"
+            />
+            <ScanButton onCode={locate} label="مسح" title="مسح باركود صنف بالكاميرا" />
+          </div>
+          <p className="text-sm text-muted-foreground">المسح ينقلك إلى بند الصنف ويبرزه.</p>
         </div>
       ) : null}
       <ul className="flex flex-col gap-3">
