@@ -35,3 +35,4 @@ export * from "./location";
 export * from "./wrap";
 export * from "./options";
 export * from "./report-period";
+export * from "./store-report";

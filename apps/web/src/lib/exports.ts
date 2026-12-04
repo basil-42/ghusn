@@ -1,4 +1,4 @@
-import { dec, shopDay, shopDayStart, variantLabel, type AdjustmentReason } from "@ghusn/core";
+import { dec, shopDay, shopDayStart, variantLabel, type AdjustmentReason, type PeriodSpan } from "@ghusn/core";
 import { prisma } from "@ghusn/db";
 import { monthlyTrend, periodReport, type TrendRow } from "./reports";
 import { walletFlows, type WalletFlow } from "./wallets";
@@ -25,6 +25,7 @@ import {
   type Range,
 } from "./insights";
 import { abcReport, type AbcRow } from "./product-report";
+import { customersReport, type CustomersReport } from "./store-reports";
 import { sheet, type Sheet } from "./xlsx";
 
 /**
@@ -754,6 +755,40 @@ export async function abcSheets(range: { start: Date; end: Date }, label: string
       ],
       rows: r.rows,
       note: "A حتى 80% من مجمل الربح، B حتى 95%، والباقي C. المنتج الخاسر C دائماً.",
+    }),
+  ];
+}
+
+// ---------- العملاء (D-183) ----------
+
+export async function customersSheets(period: PeriodSpan, label: string): Promise<Sheet<never>[]> {
+  const r = await customersReport(period, null);
+  type Top = CustomersReport["top"][number];
+  type Lapsed = CustomersReport["lapsed"][number];
+  return [
+    sheet<Top>({
+      name: "أعلى العملاء",
+      title: `أعلى العملاء إنفاقاً — ${label}`,
+      columns: [
+        { header: "العميل", value: (c) => c.name ?? "", width: 24 },
+        { header: "الهاتف", value: (c) => c.phone, width: 16 },
+        { header: "المشتريات", kind: "int", value: (c) => c.purchases },
+        { header: "الإنفاق ج.س", kind: "sdg", value: (c) => c.spendSdg },
+        { header: "آخر شراء", kind: "date", value: (c) => c.lastAt },
+      ],
+      rows: r.top,
+    }),
+    sheet<Lapsed>({
+      name: "المنقطعون",
+      title: `المنقطعون — لم يشتروا منذ ${r.lapsedDays} يوماً`,
+      columns: [
+        { header: "العميل", value: (c) => c.name ?? "", width: 24 },
+        { header: "الهاتف", value: (c) => c.phone, width: 16 },
+        { header: "المشتريات", kind: "int", value: (c) => c.purchases },
+        { header: "الإنفاق ج.س", kind: "sdg", value: (c) => c.spendSdg },
+        { header: "آخر شراء", kind: "date", value: (c) => c.lastAt },
+      ],
+      rows: r.lapsed,
     }),
   ];
 }

@@ -27,13 +27,11 @@ const GROUPS: { label: string; soon?: boolean; reports: Report[] }[] = [
         question: "كيف كان اليوم؟",
         answer: "إغلاق اليوم — المقبوض بكل طريقة والورديات والمصاريف",
         href: "/admin/reports/day",
-        isNew: true,
       },
       {
         question: "كم ربحنا؟",
         answer: "الأرباح والخسائر — لأي فترة، مع المقارنة بما قبلها",
         href: "/admin/reports",
-        isNew: true,
       },
       {
         question: "هل نكبر أم نتراجع؟",
@@ -62,7 +60,6 @@ const GROUPS: { label: string; soon?: boolean; reports: Report[] }[] = [
         answer: "تحليل ABC — المنتجات مرتبة حسب مجمل الربح، وتقرير كل منتج",
         href: "/admin/reports/abc",
         permission: INSIGHTS,
-        isNew: true,
       },
       {
         question: "كيف تعمل الموظفات؟",
@@ -96,6 +93,32 @@ const GROUPS: { label: string; soon?: boolean; reports: Report[] }[] = [
         question: "أين يتسرّب المال؟",
         answer: "الخصومات والمرتجعات وإلغاءات المتجر — حسب الموظفة والصنف والسبب",
         href: "/admin/reports/discounts",
+      },
+    ],
+  },
+  {
+    label: "العملاء والمتجر",
+    reports: [
+      {
+        question: "هل يعود عملاؤنا؟",
+        answer: "العملاء — الجدد والعائدون، أعلى العملاء، ومن انقطع منذ 90 يوماً",
+        href: "/admin/reports/customers",
+        permission: { report: ["read"], customer: ["value"] },
+        isNew: true,
+      },
+      {
+        question: "المحل أم المتجر؟",
+        answer: "المحل مقابل المتجر — المبيعات والربح ومتوسط الفاتورة لكل قناة",
+        href: "/admin/reports/channels",
+        permission: INSIGHTS,
+        isNew: true,
+      },
+      {
+        question: "أين نخسر الطلب؟",
+        answer: "الطلبات والتوصيل — المسار والأوقات وأسباب الإلغاء والمتأخرة الآن",
+        href: "/admin/reports/orders",
+        permission: { report: ["read"], order: ["read"] },
+        isNew: true,
       },
     ],
   },
