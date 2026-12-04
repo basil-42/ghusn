@@ -1,13 +1,4 @@
-import {
-  dec,
-  isDeadStock,
-  marginOf,
-  reorderSuggestion,
-  shopDay,
-  shopDayStart,
-  variantLabel,
-  type Decimal,
-} from "@ghusn/core";
+import { dec, isDeadStock, marginOf, reorderSuggestion, variantLabel, type Decimal } from "@ghusn/core";
 import { prisma } from "@ghusn/db";
 import { getInsightsSettings, type InsightsSettings } from "./settings";
 
@@ -18,27 +9,6 @@ import { getInsightsSettings, type InsightsSettings } from "./settings";
  */
 
 export type Range = { start: Date; end: Date; fromDay: string; toDay: string };
-
-export const PERIODS = ["7", "30", "90"] as const;
-
-/** الفترة: 7/30/90 يوماً حتى اليوم، أو من/إلى بأيام المحل. الافتراضي 30 يوماً. */
-export function parsePeriod(params: { p?: string; from?: string; to?: string }): Range & { period: string | null } {
-  const DAY = /^\d{4}-\d{2}-\d{2}$/;
-  const today = shopDay(new Date());
-  const nextDay = (d: string) => shopDay(new Date(shopDayStart(d).getTime() + 36 * 3_600_000));
-  if (params.from && params.to && DAY.test(params.from) && DAY.test(params.to)) {
-    const [a, b] = params.from <= params.to ? [params.from, params.to] : [params.to, params.from];
-    const start = shopDayStart(a);
-    const end = shopDayStart(nextDay(b));
-    if ((end.getTime() - start.getTime()) / 86_400_000 <= 366) {
-      return { start, end, fromDay: a, toDay: b, period: null };
-    }
-  }
-  const p = params.p && (PERIODS as readonly string[]).includes(params.p) ? params.p : "30";
-  const end = shopDayStart(nextDay(today));
-  const start = new Date(end.getTime() - Number(p) * 86_400_000);
-  return { start, end, fromDay: shopDay(start), toDay: today, period: p };
-}
 
 // ---------- مبيعات الأصناف ----------
 

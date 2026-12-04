@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePermission } from "@/lib/auth/session";
-import { Decimal, dec } from "@ghusn/core";
+import { Decimal, dec, shopDay } from "@ghusn/core";
 import { roleCan } from "@/lib/auth/permissions";
 import { formatAmount, formatDateTime, formatTime } from "@/lib/format";
 import { getOpenShift, shiftSummary } from "@/lib/shifts";
@@ -147,9 +147,17 @@ export default async function ShiftPage({ searchParams }: { searchParams: Promis
           تُغلق الوردية صاحبتها {summary.userName} بعدّ النقد، أو المديرة.
         </p>
       ) : (
-        <Link href="/pos" className="font-semibold underline">
-          فتح وردية جديدة
-        </Link>
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          <Link href="/pos" className="font-semibold underline">
+            فتح وردية جديدة
+          </Link>
+          {/* بعد إغلاق آخر وردية: إغلاق اليوم وطباعته (D-182) */}
+          {roleCan(user.role, { report: ["daily"] }) ? (
+            <Link href={`/admin/reports/day/print?d=${shopDay(summary.openedAt)}`} className="font-semibold underline">
+              طباعة إغلاق اليوم
+            </Link>
+          ) : null}
+        </div>
       )}
 
       {summary.sales.length ? (

@@ -84,7 +84,7 @@ export default async function TrendPage({ searchParams }: { searchParams: Promis
       <PrintHeader title={`الاتجاه — ${metric.label}`} period={period} issuedBy={session.user.name} />
       <PageHeader
         title="الاتجاه"
-        description="آخر 12 شهراً بنفس أرقام التقرير الشهري — الشهر الجاري جزئي حتى اليوم ولا يدخل في الملاحظات."
+        description="آخر 12 شهراً بنفس أرقام الأرباح والخسائر — الشهر الجاري جزئي حتى اليوم ولا يدخل في الملاحظات."
         actions={
           <>
             <form className="flex items-center gap-2">

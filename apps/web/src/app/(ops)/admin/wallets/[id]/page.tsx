@@ -1,4 +1,4 @@
-import { shopDay, shopMonthRange } from "@ghusn/core";
+import { addDays, shopDay, shopDayStart, shopMonthRange } from "@ghusn/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePermission } from "@/lib/auth/session";
 import { formatAmount, formatDateTime, formatMonthKey } from "@/lib/format";
+import { rangeLabel } from "@/lib/report-period";
 import { MOVEMENT_LABELS, listWallets, walletStatement, type MovementKind } from "@/lib/wallets";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 import { voidAdjustmentAction } from "../actions";
 import { AdjustmentForm, OpeningForm, ToggleWalletForm } from "../forms";
 import { PageHeader } from "@/components/admin/page-header";
@@ -30,7 +33,7 @@ export default async function WalletPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ kind?: string; month?: string }>;
+  searchParams: Promise<{ kind?: string; month?: string; from?: string; to?: string }>;
 }) {
   await requirePermission({ wallet: ["update"] });
   const { id } = await params;
@@ -40,8 +43,18 @@ export default async function WalletPage({
   // فلتر من التدفق النقدي (D-127): نوع حركة و/أو شهر
   const kind = q.kind && q.kind in MOVEMENT_LABELS ? (q.kind as MovementKind) : undefined;
   const month = q.month && /^\d{4}-\d{2}$/.test(q.month) ? q.month : undefined;
-  const filtered = Boolean(kind || month);
-  const rows = await walletStatement(id, 200, { kind, range: month ? shopMonthRange(month) : undefined });
+  // أو فترة بأيام المحل من التدفق النقدي بأي فترة (D-182)
+  const days =
+    !month && q.from && q.to && DAY.test(q.from) && DAY.test(q.to) && q.from <= q.to
+      ? { from: q.from, to: q.to }
+      : null;
+  const range = month
+    ? shopMonthRange(month)
+    : days
+      ? { start: shopDayStart(days.from), end: shopDayStart(addDays(days.to, 1)) }
+      : undefined;
+  const filtered = Boolean(kind || range);
+  const rows = await walletStatement(id, 200, { kind, range });
   const today = shopDay(new Date());
   const decimals = wallet.currencyCode === "SDG" ? 0 : 2;
 
@@ -106,7 +119,10 @@ export default async function WalletPage({
             {filtered ? (
               <>
                 مفلتر:{" "}
-                {[kind ? MOVEMENT_LABELS[kind] : null, month ? formatMonthKey(month) : null]
+                {[
+                  kind ? MOVEMENT_LABELS[kind] : null,
+                  month ? formatMonthKey(month) : days ? rangeLabel(days.from, days.to) : null,
+                ]
                   .filter(Boolean)
                   .join(" · ")}{" "}
                 —{" "}

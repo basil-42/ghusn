@@ -1,6 +1,6 @@
-import { dec, shopDay, shopDayStart, shopMonthRange, variantLabel, type AdjustmentReason } from "@ghusn/core";
+import { dec, shopDay, shopDayStart, variantLabel, type AdjustmentReason } from "@ghusn/core";
 import { prisma } from "@ghusn/db";
-import { monthlyReport, monthlyTrend, type TrendRow } from "./reports";
+import { monthlyTrend, periodReport, type TrendRow } from "./reports";
 import { walletFlows, type WalletFlow } from "./wallets";
 import { cancellationReport, discountReport, returnReport } from "./discounts-report";
 import { reasonLabel } from "./return-reasons";
@@ -24,6 +24,7 @@ import {
   type ItemSales,
   type Range,
 } from "./insights";
+import { abcReport, type AbcRow } from "./product-report";
 import { sheet, type Sheet } from "./xlsx";
 
 /**
@@ -51,10 +52,10 @@ export function parseDayRange(params: { from?: string | null; to?: string | null
 
 const fmtUsd = (v: string) => dec(v).toFixed(2);
 
-// ---------- التقرير الشهري ----------
+// ---------- الأرباح والخسائر (أي فترة — D-182) ----------
 
-export async function monthlyReportSheets(month: string): Promise<Sheet<never>[]> {
-  const r = await monthlyReport(month);
+export async function profitLossSheets(range: { start: Date; end: Date }, label: string): Promise<Sheet<never>[]> {
+  const r = await periodReport(range);
   type Line = { label: string; usd: string | null; sdg?: string | null; strong?: boolean };
   const neg = (v: string) => dec(v).neg().toFixed(2);
   const lines: Line[] = [
@@ -75,7 +76,7 @@ export async function monthlyReportSheets(month: string): Promise<Sheet<never>[]
   return [
     sheet<Line>({
       name: "الربح والخسارة",
-      title: `التقرير الشهري — ${month}`,
+      title: `الأرباح والخسائر — ${label}`,
       columns: [
         { header: "البند", value: (l) => l.label, width: 40 },
         { header: "بالدولار", kind: "usd", value: (l) => l.usd },
@@ -86,7 +87,7 @@ export async function monthlyReportSheets(month: string): Promise<Sheet<never>[]
     }),
     sheet<{ name: string; usd: string; original: string }>({
       name: "المصاريف حسب القسم",
-      title: `المصاريف — ${month}`,
+      title: `المصاريف — ${label}`,
       columns: [
         { header: "القسم", value: (c) => c.name, width: 28 },
         { header: "بالدولار", kind: "usd", value: (c) => c.usd },
@@ -101,7 +102,7 @@ export async function monthlyReportSheets(month: string): Promise<Sheet<never>[]
     }),
     sheet<{ label: string; count: number | null; usd: string }>({
       name: "خسائر المخزون",
-      title: `خسائر المخزون — ${month} (موجب = خسارة)`,
+      title: `خسائر المخزون — ${label} (موجب = خسارة)`,
       columns: [
         { header: "السبب", value: (a) => a.label, width: 32 },
         { header: "العدد", kind: "int", value: (a) => a.count },
@@ -127,7 +128,7 @@ export async function monthlyReportSheets(month: string): Promise<Sheet<never>[]
     }),
     sheet<(typeof r.cashDifferenceByCashier)[number]>({
       name: "فروقات الصندوق",
-      title: `فروقات عدّ الورديات — ${month}`,
+      title: `فروقات عدّ الورديات — ${label}`,
       columns: [
         { header: "الموظفة", value: (c) => c.name, width: 24 },
         { header: "الورديات", kind: "int", value: (c) => c.shifts },
@@ -507,18 +508,18 @@ export async function trendSheets(end: string): Promise<Sheet<never>[]> {
 }
 
 /** التدفق النقدي (D-127): سطر لكل نوع حركة في كل محفظة بعملتها، والرصيد أول الشهر وآخره. */
-export async function cashFlowSheets(month: string): Promise<Sheet<never>[]> {
-  const flows = await walletFlows(shopMonthRange(month));
+export async function cashFlowSheets(range: { start: Date; end: Date }, label: string): Promise<Sheet<never>[]> {
+  const flows = await walletFlows(range);
   type Line = { wallet: string; currency: string; label: string; amount: string };
   const lines = flows.flatMap((w: WalletFlow): Line[] => [
-    { wallet: w.name, currency: w.currencyCode, label: "رصيد أول الشهر", amount: w.opening },
+    { wallet: w.name, currency: w.currencyCode, label: "رصيد أول الفترة", amount: w.opening },
     ...w.lines.map((l) => ({ wallet: w.name, currency: w.currencyCode, label: l.label, amount: l.amount })),
-    { wallet: w.name, currency: w.currencyCode, label: "رصيد آخر الشهر", amount: w.closing },
+    { wallet: w.name, currency: w.currencyCode, label: "رصيد آخر الفترة", amount: w.closing },
   ]);
   return [
     sheet<Line>({
       name: "التدفق النقدي",
-      title: `التدفق النقدي — ${month} (بعملة كل محفظة)`,
+      title: `التدفق النقدي — ${label} (بعملة كل محفظة)`,
       columns: [
         { header: "المحفظة", value: (l) => l.wallet, width: 24 },
         { header: "العملة", value: (l) => l.currency, width: 8 },
@@ -530,7 +531,7 @@ export async function cashFlowSheets(month: string): Promise<Sheet<never>[]> {
     }),
     sheet<WalletFlow>({
       name: "الملخص",
-      title: `الدخل والخرج — ${month}`,
+      title: `الدخل والخرج — ${label}`,
       columns: [
         { header: "المحفظة", value: (w) => w.name, width: 24 },
         { header: "العملة", value: (w) => w.currencyCode, width: 8 },
@@ -727,6 +728,32 @@ export async function discountSheets(range: Range): Promise<Sheet<never>[]> {
       ],
       rows: c.reasons,
       totals: true,
+    }),
+  ];
+}
+
+// ---------- تحليل ABC (D-182) ----------
+
+export async function abcSheets(range: { start: Date; end: Date }, label: string): Promise<Sheet<never>[]> {
+  const r = await abcReport(range);
+  return [
+    sheet<AbcRow>({
+      name: "ABC",
+      title: `تحليل ABC حسب مجمل الربح — ${label}`,
+      columns: [
+        { header: "الصنف", value: (x) => x.cls, width: 8 },
+        { header: "الترتيب", kind: "int", value: (x) => x.rank },
+        { header: "المنتج", value: (x) => x.name, width: 32 },
+        { header: "القسم", value: (x) => x.category, width: 18 },
+        { header: "المباع", kind: "qty", value: (x) => x.qty },
+        { header: "الإيراد ج.س", kind: "sdg", value: (x) => x.revenueSdg },
+        { header: "الإيراد $", kind: "usd", value: (x) => x.revenueUsd },
+        { header: "مجمل الربح $", kind: "usd", value: (x) => x.profitUsd },
+        { header: "الهامش", kind: "percent", value: (x) => x.margin },
+        { header: "التراكمي", kind: "percent", value: (x) => x.cumulative },
+      ],
+      rows: r.rows,
+      note: "A حتى 80% من مجمل الربح، B حتى 95%، والباقي C. المنتج الخاسر C دائماً.",
     }),
   ];
 }

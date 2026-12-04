@@ -1,3 +1,5 @@
+import { ChartColumn } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { roleCan } from "@/lib/auth/permissions";
@@ -21,6 +23,7 @@ import { PricingCard } from "../pricing-card";
 import { ProductImages } from "../product-images";
 import { PageHeader } from "@/components/admin/page-header";
 import { StoreLinkActions } from "@/components/admin/store-link-actions";
+import { Button } from "@/components/ui/button";
 import { siteUrl } from "@/lib/site";
 
 export const metadata: Metadata = { title: "منتج | غصن" };
@@ -56,9 +59,18 @@ export default async function ProductPage({
         back={{ href: "/admin/products", label: "المنتجات" }}
         description={`${product.category.nameAr} · آخر تعديل ${formatDateTime(product.updatedAt)}`}
         actions={
-          product.isActive && product.isWebVisible && product.type === "STOCK" ? (
-            <StoreLinkActions url={`${siteUrl()}/p/${product.id}`} name={product.nameAr} />
-          ) : null
+          <>
+            {roleCan(session.user.role, { report: ["read"], cost: ["read"] }) ? (
+              <Button asChild variant="outline">
+                <Link href={`/admin/reports/products/${product.id}`}>
+                  <ChartColumn aria-hidden /> التقرير
+                </Link>
+              </Button>
+            ) : null}
+            {product.isActive && product.isWebVisible && product.type === "STOCK" ? (
+              <StoreLinkActions url={`${siteUrl()}/p/${product.id}`} name={product.nameAr} />
+            ) : null}
+          </>
         }
       />
 
