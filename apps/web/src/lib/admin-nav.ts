@@ -148,6 +148,7 @@ const GROUPS: Group[] = [
           { href: "/admin/reports/discounts", label: "الخصومات", permission: { report: ["read"] } },
           { href: "/admin/insights", label: "التحليلات", permission: { report: ["read"], cost: ["read"] } },
           { href: "/admin/reports/abc", label: "ABC", permission: { report: ["read"], cost: ["read"] } },
+          { href: "/admin/reports/stock", label: "المخزون", permission: { report: ["read"], cost: ["read"] } },
           { href: "/admin/reports/customers", label: "العملاء", permission: { report: ["read"], customer: ["value"] } },
           { href: "/admin/reports/channels", label: "المحل والمتجر", permission: { report: ["read"], cost: ["read"] } },
           { href: "/admin/reports/orders", label: "الطلبات", permission: { report: ["read"], order: ["read"] } },

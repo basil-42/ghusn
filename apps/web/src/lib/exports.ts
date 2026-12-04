@@ -26,6 +26,7 @@ import {
 } from "./insights";
 import { abcReport, type AbcRow } from "./product-report";
 import { customersReport, type CustomersReport } from "./store-reports";
+import { stockReport, type StockReport } from "./stock-report";
 import { sheet, type Sheet } from "./xlsx";
 
 /**
@@ -789,6 +790,80 @@ export async function customersSheets(period: PeriodSpan, label: string): Promis
         { header: "آخر شراء", kind: "date", value: (c) => c.lastAt },
       ],
       rows: r.lapsed,
+    }),
+  ];
+}
+
+// ---------- تقرير المخزون (D-184) ----------
+
+export async function stockReportSheets(): Promise<Sheet<never>[]> {
+  const r = await stockReport();
+  type Cat = StockReport["value"]["byCategory"][number];
+  type Sup = StockReport["value"]["bySupplier"][number];
+  type Bucket = StockReport["aging"]["buckets"][number];
+  type Exp = StockReport["aging"]["expiring"][number];
+  type Turn = StockReport["turnover"]["rows"][number];
+  const FLAG: Record<string, string> = { reorder: "اطلبي", overstock: "تخمة", unsold: "لم يُبع" };
+  return [
+    sheet<Cat>({
+      name: "القيمة حسب القسم",
+      title: "قيمة المخزون حسب القسم — الآن",
+      columns: [
+        { header: "القسم", value: (c) => c.label, width: 24 },
+        { header: "قطع", kind: "qty", value: (c) => c.qty },
+        { header: "بالتكلفة $", kind: "usd", value: (c) => c.costUsd },
+        { header: "بسعر البيع ج.س", kind: "sdg", value: (c) => c.saleSdg },
+        { header: "بسعر البيع $", kind: "usd", value: (c) => c.saleUsd },
+        { header: "الربح الكامن $", kind: "usd", value: (c) => c.latentUsd },
+      ],
+      rows: r.value.byCategory,
+      totals: true,
+    }),
+    sheet<Sup>({
+      name: "حسب المورد",
+      title: "المخزون حسب المورد — من دفعات الشحنات المتبقية",
+      columns: [
+        { header: "المورد", value: (s) => s.label, width: 28 },
+        { header: "قطع", kind: "qty", value: (s) => s.qty },
+        { header: "بالتكلفة $", kind: "usd", value: (s) => s.costUsd },
+      ],
+      rows: r.value.bySupplier,
+      totals: true,
+    }),
+    sheet<Bucket>({
+      name: "العمر",
+      title: "عمر المخزون بالتكلفة",
+      columns: [
+        { header: "الشريحة", value: (b) => b.label, width: 22 },
+        { header: "بالتكلفة $", kind: "usd", value: (b) => b.costUsd },
+        { header: "الحصة", kind: "percent", value: (b) => b.share },
+      ],
+      rows: r.aging.buckets,
+      totals: true,
+    }),
+    sheet<Exp>({
+      name: "الصلاحية",
+      title: `تنتهي صلاحيتها خلال ${r.aging.expiryDays} يوماً`,
+      columns: [
+        { header: "الصنف", value: (e) => e.label, width: 32 },
+        { header: "الكمية", kind: "qty", value: (e) => e.qty },
+        { header: "بالتكلفة $", kind: "usd", value: (e) => e.costUsd },
+        { header: "تنتهي", kind: "date", value: (e) => e.expiresAt },
+      ],
+      rows: r.aging.expiring,
+    }),
+    sheet<Turn>({
+      name: "الدوران",
+      title: `الدوران وأيام التغطية — بتكلفة مباع آخر ${r.turnover.windowDays} يوماً`,
+      columns: [
+        { header: "القسم", value: (x) => x.label, width: 24 },
+        { header: "المخزون $", kind: "usd", value: (x) => x.stockUsd },
+        { header: "تكلفة المباع $", kind: "usd", value: (x) => x.cogsUsd },
+        { header: "يدور/سنة", value: (x) => x.turnover },
+        { header: "يكفي (يوم)", value: (x) => x.cover },
+        { header: "تنبيه", value: (x) => (x.flag ? FLAG[x.flag] : "") },
+      ],
+      rows: r.turnover.rows,
     }),
   ];
 }
