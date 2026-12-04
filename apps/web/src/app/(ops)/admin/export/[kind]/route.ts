@@ -6,6 +6,7 @@ import {
   INSIGHT_TABS,
   abcSheets,
   customersSheets,
+  stockReportSheets,
   cashFlowSheets,
   discountSheets,
   expenseSheets,
@@ -38,6 +39,7 @@ const KINDS: Record<string, { label: string; permission: Permissions }> = {
   times: { label: "أوقات البيع", permission: { report: ["read"] } },
   discounts: { label: "الخصومات والمرتجعات", permission: { report: ["read"] } },
   abc: { label: "تحليل ABC", permission: { report: ["read"], cost: ["read"] } },
+  "stock-report": { label: "تقرير المخزون", permission: { report: ["read"], cost: ["read"] } },
   customers: { label: "تقرير العملاء", permission: { report: ["read"], customer: ["value"] } },
 };
 
@@ -74,6 +76,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       const { range } = await readDayRangePeriod(Object.fromEntries(url.searchParams));
       sheets = await discountSheets(range);
       suffix = `${range.fromDay}_${range.toDay}`;
+    } else if (kind === "stock-report") {
+      sheets = await stockReportSheets();
+      suffix = shopDay(new Date());
     } else if (kind === "customers") {
       const period = await readReportPeriod(Object.fromEntries(url.searchParams));
       sheets = await customersSheets(period, periodLine(period));
