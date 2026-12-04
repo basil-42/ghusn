@@ -286,7 +286,7 @@ export async function listStock(query: string, withCost: boolean, options: { neg
 export const countNegativeStock = () =>
   prisma.stockLevel.count({ where: { qty: { lt: 0 }, variant: { deletedAt: null, product: { deletedAt: null } } } });
 
-const MOVEMENT_LABELS: Record<string, string> = {
+export const MOVEMENT_LABELS: Record<string, string> = {
   RECEIPT: "استلام شحنة",
   REVALUATION: "إعادة تقييم",
   SALE: "بيع",

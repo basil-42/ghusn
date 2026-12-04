@@ -29,7 +29,8 @@ export const statements = {
   saleReturn: ["approveLate"],
   settings: ["update"],
   expense: ["read", "create", "void"],
-  report: ["read"],
+  // «daily»: تقرير إغلاق اليوم — الموظفة تراه بلا تكلفة ولا ربح (D-182)
+  report: ["read", "daily"],
   capital: ["update"],
   wallet: ["update"],
   order: ["read", "update", "cancel", "payment"],
@@ -62,7 +63,7 @@ export const roles = {
     saleReturn: ["approveLate"],
     settings: ["update"],
     expense: ["read", "create", "void"],
-    report: ["read"],
+    report: ["read", "daily"],
     capital: ["update"],
     // المحافظ: الأرصدة والتحويلات والتسويات — للمالك فقط (D-86)
     wallet: ["update"],
@@ -87,7 +88,7 @@ export const roles = {
     pos: ["sell", "approve"],
     sale: ["read"],
     expense: ["read", "create", "void"],
-    report: ["read"],
+    report: ["read", "daily"],
     // طلبات المتجر: التجهيز والتسليم والإلغاء (D-88)
     order: ["read", "update", "cancel", "payment"],
     customer: ["read", "update", "value"],
@@ -102,6 +103,8 @@ export const roles = {
     pos: ["sell"],
     // مصاريف الأقسام المسموحة لها فقط، من درج الوردية وحتى الحد (D-83)
     expense: ["create"],
+    // إغلاق اليوم بلا تكلفة ولا ربح (D-182)
+    report: ["daily"],
     // تجهّز الطلبات وتسلّمها؛ الإلغاء للمديرة والمالك
     order: ["read", "update"],
     // ترى العميل وتضيف الملاحظات — بلا مبالغ الإنفاق (D-115)

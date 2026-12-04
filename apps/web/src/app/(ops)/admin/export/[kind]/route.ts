@@ -4,11 +4,12 @@ import { roleCan } from "@/lib/auth/permissions";
 import { getSession } from "@/lib/auth/session";
 import {
   INSIGHT_TABS,
+  abcSheets,
   cashFlowSheets,
   discountSheets,
   expenseSheets,
   insightSheets,
-  monthlyReportSheets,
+  profitLossSheets,
   parseDayRange,
   salesSheets,
   shipmentSheets,
@@ -17,7 +18,7 @@ import {
   trendSheets,
   type InsightTab,
 } from "@/lib/exports";
-import { parsePeriod } from "@/lib/insights";
+import { periodLine, readDayRangePeriod, readReportPeriod } from "@/lib/report-period";
 import { SHIPMENT_PERIODS, TIME_WEEKS, type ShipmentPeriod } from "@/lib/purchasing-report";
 import { buildWorkbook, xlsxResponse, type Sheet } from "@/lib/xlsx";
 
@@ -25,7 +26,7 @@ type Permissions = Parameters<typeof roleCan>[1];
 
 // كل تصدير بصلاحية شاشته، وما فيه تكلفة يحتاج صلاحية التكلفة أيضاً (D-117)
 const KINDS: Record<string, { label: string; permission: Permissions }> = {
-  report: { label: "التقرير الشهري", permission: { report: ["read"] } },
+  report: { label: "الأرباح والخسائر", permission: { report: ["read"] } },
   sales: { label: "المبيعات", permission: { sale: ["read"], cost: ["read"] } },
   expenses: { label: "المصاريف", permission: { expense: ["read"] } },
   stock: { label: "المخزون وقيمته", permission: { stock: ["read"], cost: ["read"] } },
@@ -35,6 +36,7 @@ const KINDS: Record<string, { label: string; permission: Permissions }> = {
   shipments: { label: "ربحية الشحنات", permission: { report: ["read"], cost: ["read"] } },
   times: { label: "أوقات البيع", permission: { report: ["read"] } },
   discounts: { label: "الخصومات والمرتجعات", permission: { report: ["read"] } },
+  abc: { label: "تحليل ABC", permission: { report: ["read"], cost: ["read"] } },
 };
 
 /** تنزيل ملف Excel — يُسجَّل في سجل التدقيق (من صدّر ماذا ومتى). */
@@ -48,11 +50,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   let sheets: Sheet<never>[];
   let suffix: string;
   try {
-    if (kind === "report" || kind === "cash") {
-      const month = url.searchParams.get("month") ?? "";
-      if (!/^\d{4}-\d{2}$/.test(month)) return new Response("Bad month", { status: 400 });
-      sheets = kind === "report" ? await monthlyReportSheets(month) : await cashFlowSheets(month);
-      suffix = month;
+    if (kind === "report") {
+      const period = await readReportPeriod(Object.fromEntries(url.searchParams));
+      sheets = await profitLossSheets(period, periodLine(period));
+      suffix = `${period.fromDay}_${period.toDay}`;
+    } else if (kind === "cash") {
+      const period = await readReportPeriod(Object.fromEntries(url.searchParams), { compare: "none" });
+      sheets = await cashFlowSheets(period, periodLine(period));
+      suffix = `${period.fromDay}_${period.toDay}`;
     } else if (kind === "shipments") {
       const p = url.searchParams.get("p") ?? "12";
       if (!(SHIPMENT_PERIODS as readonly string[]).includes(p)) return new Response("Bad period", { status: 400 });
@@ -64,8 +69,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       sheets = await timesSheets(Number(w));
       suffix = `${w}w-${shopDay(new Date())}`;
     } else if (kind === "discounts") {
-      const range = parsePeriod(Object.fromEntries(url.searchParams));
+      const { range } = await readDayRangePeriod(Object.fromEntries(url.searchParams));
       sheets = await discountSheets(range);
+      suffix = `${range.fromDay}_${range.toDay}`;
+    } else if (kind === "abc") {
+      const { period, range } = await readDayRangePeriod(Object.fromEntries(url.searchParams), "90");
+      sheets = await abcSheets(range, periodLine(period));
       suffix = `${range.fromDay}_${range.toDay}`;
     } else if (kind === "trend") {
       const end = url.searchParams.get("end") ?? "";
@@ -75,7 +84,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
     } else if (kind === "insights") {
       const tab = url.searchParams.get("tab") ?? "";
       if (!(INSIGHT_TABS as readonly string[]).includes(tab)) return new Response("Bad tab", { status: 400 });
-      const range = parsePeriod(Object.fromEntries(url.searchParams));
+      const { range } = await readDayRangePeriod(Object.fromEntries(url.searchParams));
       sheets = await insightSheets(tab as InsightTab, range);
       suffix =
         tab === "dead" || tab === "reorder"

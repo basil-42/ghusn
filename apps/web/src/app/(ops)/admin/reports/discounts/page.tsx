@@ -1,7 +1,8 @@
-import { dec, type DiscountNote, type ReturnNote } from "@ghusn/core";
+import { dec, reportPeriodParams, type DiscountNote, type ReturnNote } from "@ghusn/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ExportLink } from "@/components/admin/export-button";
+import { PeriodPicker } from "@/components/admin/period-picker";
 import { PageHeader } from "@/components/admin/page-header";
 import { PrintButton } from "@/components/admin/print-button";
 import { PrintHeader } from "@/components/admin/print-header";
@@ -10,14 +11,14 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { cancellationReport, discountReport, returnReport } from "@/lib/discounts-report";
-import { daysLabel, formatAmount, formatDateTime, formatMargin, leadDaysLabel } from "@/lib/format";
-import { parsePeriod } from "@/lib/insights";
+import { formatAmount, formatDateTime, formatMargin, leadDaysLabel } from "@/lib/format";
+import { periodLine, readDayRangePeriod } from "@/lib/report-period";
 import { reasonLabel } from "@/lib/return-reasons";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "الخصومات والمرتجعات | غصن" };
 
-type Params = { p?: string; from?: string; to?: string; view?: string };
+type Params = Record<string, string | undefined>;
 const VIEWS = [
   { key: "discounts", label: "الخصومات" },
   { key: "returns", label: "المرتجعات" },
@@ -105,10 +106,10 @@ export default async function DiscountsReportPage({ searchParams }: { searchPara
   const session = await requirePermission({ report: ["read"] });
   const params = await searchParams;
   const view: View = VIEWS.find((v) => v.key === params.view)?.key ?? "discounts";
-  const range = parsePeriod(params);
-  const periodParams: Params = range.period ? { p: range.period } : { from: range.fromDay, to: range.toDay };
+  const { period, range } = await readDayRangePeriod(params);
+  const periodParams: Params = reportPeriodParams(period);
   const seesCost = roleCan(session.user.role, { cost: ["read"] });
-  const periodLabel = range.period ? `آخر ${daysLabel(range.period)}` : `${range.fromDay} ← ${range.toDay}`;
+  const periodLabel = periodLine(period);
   const title = VIEWS.find((v) => v.key === view)?.label ?? "";
 
   const [d, r, c] = await Promise.all([
@@ -116,12 +117,6 @@ export default async function DiscountsReportPage({ searchParams }: { searchPara
     view === "returns" ? returnReport(range) : null,
     view === "cancellations" ? cancellationReport(range) : null,
   ]);
-
-  const chip = (active: boolean) =>
-    cn(
-      "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold",
-      active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card",
-    );
 
   return (
     <div className="print-report flex flex-col gap-6">
@@ -146,33 +141,13 @@ export default async function DiscountsReportPage({ searchParams }: { searchPara
             active: v.key === view,
           }))}
         />
-        <div className="flex flex-wrap items-end gap-2">
-          {(["7", "30", "90"] as const).map((p) => (
-            <Link key={p} href={query({ view }, { p })} className={chip(range.period === p)}>
-              {daysLabel(p)}
-            </Link>
-          ))}
-          <form className="flex flex-wrap items-end gap-2" aria-label="فترة مخصصة">
-            <input type="hidden" name="view" value={view} />
-            <input
-              type="date"
-              name="from"
-              defaultValue={range.fromDay}
-              aria-label="من"
-              className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-card px-2"
-            />
-            <input
-              type="date"
-              name="to"
-              defaultValue={range.toDay}
-              aria-label="إلى"
-              className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-card px-2"
-            />
-            <button type="submit" className={chip(range.period === null)}>
-              عرض
-            </button>
-          </form>
-        </div>
+        <PeriodPicker
+          path="/admin/reports/discounts"
+          period={period}
+          keep={{ view }}
+          units={["week", "month", "quarter", "year", "custom"]}
+          compare={false}
+        />
       </div>
 
       {d ? (

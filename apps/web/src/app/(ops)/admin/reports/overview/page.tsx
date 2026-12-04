@@ -23,7 +23,18 @@ const GROUPS: { label: string; soon?: boolean; reports: Report[] }[] = [
   {
     label: "المال",
     reports: [
-      { question: "كم ربحنا هذا الشهر؟", answer: "التقرير الشهري — الربح والخسارة بالدولار", href: "/admin/reports" },
+      {
+        question: "كيف كان اليوم؟",
+        answer: "إغلاق اليوم — المقبوض بكل طريقة والورديات والمصاريف",
+        href: "/admin/reports/day",
+        isNew: true,
+      },
+      {
+        question: "كم ربحنا؟",
+        answer: "الأرباح والخسائر — لأي فترة، مع المقارنة بما قبلها",
+        href: "/admin/reports",
+        isNew: true,
+      },
       {
         question: "هل نكبر أم نتراجع؟",
         answer: "الاتجاه — آخر 12 شهراً مع ملاحظات تلقائية",
@@ -45,6 +56,13 @@ const GROUPS: { label: string; soon?: boolean; reports: Report[] }[] = [
         answer: "التحليلات — الأكثر ربحاً، الراكد، إعادة الطلب",
         href: "/admin/insights",
         permission: INSIGHTS,
+      },
+      {
+        question: "أي المنتجات تجلب الربح؟",
+        answer: "تحليل ABC — المنتجات مرتبة حسب مجمل الربح، وتقرير كل منتج",
+        href: "/admin/reports/abc",
+        permission: INSIGHTS,
+        isNew: true,
       },
       {
         question: "كيف تعمل الموظفات؟",
@@ -78,7 +96,6 @@ const GROUPS: { label: string; soon?: boolean; reports: Report[] }[] = [
         question: "أين يتسرّب المال؟",
         answer: "الخصومات والمرتجعات وإلغاءات المتجر — حسب الموظفة والصنف والسبب",
         href: "/admin/reports/discounts",
-        isNew: true,
       },
     ],
   },

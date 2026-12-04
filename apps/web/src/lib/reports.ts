@@ -174,11 +174,10 @@ async function firstActivity(): Promise<Date | null> {
 }
 
 /**
- * التقرير الشهري (D-83): الربح بالدولار (عملة الأساس — D-20) والمبالغ الفعلية بالجنيه بجانبه،
- * رأس المال واسترداده وتوزيع الربح بين الشركاء خارج النظام (D-142).
+ * الأرباح والخسائر لأي فترة (D-83، D-182): الربح بالدولار (عملة الأساس — D-20) والمبالغ الفعلية بالجنيه
+ * بجانبه. نفس التعريفات للشهر واليوم والسنة والفترة المخصصة. رأس المال وتوزيع الربح خارج النظام (D-142).
  */
-export async function monthlyReport(month: string) {
-  const range = shopMonthRange(month);
+export async function periodReport(range: { start: Date; end: Date }) {
   const f = await figures(range);
   const profit = monthProfit({
     revenueUsd: f.revenueUsd,
@@ -189,9 +188,7 @@ export async function monthlyReport(month: string) {
     stockLossUsd: f.stockLossUsd,
     cashDifferenceUsd: f.cashDifferenceUsd,
   });
-
   return {
-    month,
     ...f,
     netRevenueUsd: profit.netRevenueUsd.toFixed(2),
     netCogsUsd: profit.netCogsUsd.toFixed(2),
@@ -201,6 +198,8 @@ export async function monthlyReport(month: string) {
     netSalesSdg: dec(f.salesSdg).plus(f.ordersSdg).minus(f.refundSdg).toFixed(0),
   };
 }
+
+export type PeriodReport = Awaited<ReturnType<typeof periodReport>>;
 
 /** قائمة الأشهر المتاحة (من أول نشاط حتى الآن). */
 export async function reportMonths(): Promise<string[]> {

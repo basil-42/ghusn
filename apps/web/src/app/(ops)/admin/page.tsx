@@ -302,7 +302,7 @@ async function OwnerHome({ user, can, period }: { user: User; can: Can; period: 
             )}
           </Panel>
           {/* المؤشرات الثلاثة بطاقة واحدة بأسطر بنفس ارتفاع بطاقة المبيعات (D-136) */}
-          <Panel title="مؤشرات الفترة" href={seeProfit ? "/admin/reports" : undefined} link="التقرير الشهري" flush>
+          <Panel title="مؤشرات الفترة" href={seeProfit ? "/admin/reports" : undefined} link="الأرباح والخسائر" flush>
             <div className="flex flex-1 flex-col divide-y divide-line">
               {seeProfit ? (
                 <Indicator
@@ -806,7 +806,7 @@ function SpendingPanel({
             ) : null}
             <span className="text-xs text-muted-foreground">
               المشتريات لا تدخل هنا لأنها مخزون؛ تكلفتها في مجمل الربح حين يُباع الصنف. الصافي النهائي (مع خسائر
-              المخزون) في التقرير الشهري.
+              المخزون) في تقرير الأرباح والخسائر.
             </span>
           </div>
           {axisTop > 0 ? (

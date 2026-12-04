@@ -139,13 +139,15 @@ const GROUPS: Group[] = [
         // D-127: مركز التقارير أولاً، ثم الشهري والاتجاه والنقد والتحليلات كتبويبات
         pages: [
           { href: "/admin/reports/overview", label: "المركز", permission: { report: ["read"] } },
-          { href: "/admin/reports", label: "الشهري", permission: { report: ["read"] } },
+          { href: "/admin/reports/day", label: "اليوم", permission: { report: ["daily"] } },
+          { href: "/admin/reports", label: "الأرباح", permission: { report: ["read"] } },
           { href: "/admin/reports/trend", label: "الاتجاه", permission: { report: ["read"] } },
           { href: "/admin/reports/cash", label: "النقد", permission: { report: ["read"], wallet: ["update"] } },
           { href: "/admin/reports/shipments", label: "الشحنات", permission: { report: ["read"], cost: ["read"] } },
           { href: "/admin/reports/times", label: "الأوقات", permission: { report: ["read"] } },
           { href: "/admin/reports/discounts", label: "الخصومات", permission: { report: ["read"] } },
           { href: "/admin/insights", label: "التحليلات", permission: { report: ["read"], cost: ["read"] } },
+          { href: "/admin/reports/abc", label: "ABC", permission: { report: ["read"], cost: ["read"] } },
         ],
       },
     ],

@@ -1,18 +1,13 @@
-import { dec } from "@ghusn/core";
+import { dec, reportPeriodParams } from "@ghusn/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ExportLink } from "@/components/admin/export-button";
+import { PeriodPicker } from "@/components/admin/period-picker";
 import { Card } from "@/components/ui/card";
 import { requirePermission } from "@/lib/auth/session";
 import { daysLabel, formatAmount, formatDaysAgo, formatMargin, formatMonthYear } from "@/lib/format";
-import {
-  breakdownInsights,
-  parsePeriod,
-  profitInsights,
-  staffInsights,
-  stockInsights,
-  type Range,
-} from "@/lib/insights";
+import { breakdownInsights, profitInsights, staffInsights, stockInsights, type Range } from "@/lib/insights";
+import { readDayRangePeriod } from "@/lib/report-period";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/admin/page-header";
 
@@ -27,7 +22,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
-type Params = { tab?: string; p?: string; from?: string; to?: string };
+type Params = Record<string, string | undefined>;
 
 const usd = (v: string) => formatAmount(v);
 const sdg = (v: string) => formatAmount(v, 0);
@@ -103,55 +98,27 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
   await requirePermission({ report: ["read"], cost: ["read"] });
   const params = await searchParams;
   const tab: Tab = (TABS.find((t) => t.key === params.tab)?.key ?? "profit") as Tab;
-  const range = parsePeriod(params);
+  const { period, range } = await readDayRangePeriod(params);
   const stock = await stockInsights();
-  const periodParams: Params = range.period ? { p: range.period } : { from: range.fromDay, to: range.toDay };
+  const periodParams: Params = reportPeriodParams(period);
   const exportHref = (t: Tab) => `/admin/export/insights${query({ ...periodParams, tab: t }, {})}`;
   const usesPeriod = tab === "profit" || tab === "staff" || tab === "breakdown";
-
-  const chip = (active: boolean) =>
-    cn(
-      "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold",
-      active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card",
-    );
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="التحليلات"
         description="الربح والتكلفة بالدولار، والإيراد بالجنيه وبالدولار — فواتير المحل وطلبات المتجر المسلّمة."
-        actions={
-          usesPeriod ? (
-            <div className="flex flex-wrap items-end gap-2">
-              {(["7", "30", "90"] as const).map((p) => (
-                <Link key={p} href={query({ tab }, { p })} className={chip(range.period === p)}>
-                  {daysLabel(p)}
-                </Link>
-              ))}
-              <form className="flex flex-wrap items-end gap-2" aria-label="فترة مخصصة">
-                <input type="hidden" name="tab" value={tab} />
-                <input
-                  type="date"
-                  name="from"
-                  defaultValue={range.fromDay}
-                  aria-label="من"
-                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-card px-2"
-                />
-                <input
-                  type="date"
-                  name="to"
-                  defaultValue={range.toDay}
-                  aria-label="إلى"
-                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-card px-2"
-                />
-                <button type="submit" className={chip(range.period === null)}>
-                  عرض
-                </button>
-              </form>
-            </div>
-          ) : null
-        }
       />
+      {usesPeriod ? (
+        <PeriodPicker
+          path="/admin/insights"
+          period={period}
+          keep={{ tab }}
+          units={["week", "month", "quarter", "year", "custom"]}
+          compare={false}
+        />
+      ) : null}
 
       <nav className="-mx-1 flex gap-1 overflow-x-auto border-b border-border px-1" aria-label="أقسام التحليلات">
         {TABS.map((t) => {
