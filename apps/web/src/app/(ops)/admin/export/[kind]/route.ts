@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth/session";
 import {
   INSIGHT_TABS,
   abcSheets,
+  customersSheets,
   cashFlowSheets,
   discountSheets,
   expenseSheets,
@@ -37,6 +38,7 @@ const KINDS: Record<string, { label: string; permission: Permissions }> = {
   times: { label: "أوقات البيع", permission: { report: ["read"] } },
   discounts: { label: "الخصومات والمرتجعات", permission: { report: ["read"] } },
   abc: { label: "تحليل ABC", permission: { report: ["read"], cost: ["read"] } },
+  customers: { label: "تقرير العملاء", permission: { report: ["read"], customer: ["value"] } },
 };
 
 /** تنزيل ملف Excel — يُسجَّل في سجل التدقيق (من صدّر ماذا ومتى). */
@@ -72,6 +74,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       const { range } = await readDayRangePeriod(Object.fromEntries(url.searchParams));
       sheets = await discountSheets(range);
       suffix = `${range.fromDay}_${range.toDay}`;
+    } else if (kind === "customers") {
+      const period = await readReportPeriod(Object.fromEntries(url.searchParams));
+      sheets = await customersSheets(period, periodLine(period));
+      suffix = `${period.fromDay}_${period.toDay}`;
     } else if (kind === "abc") {
       const { period, range } = await readDayRangePeriod(Object.fromEntries(url.searchParams), "90");
       sheets = await abcSheets(range, periodLine(period));
