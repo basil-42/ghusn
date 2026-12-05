@@ -4,10 +4,11 @@ import { createId } from "@paralleldrive/cuid2";
 import { Check, ChevronDown, Info, Plus } from "lucide-react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
-import { useId, useState, useTransition, type ReactNode } from "react";
+import { useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { clearCart, useCart, useHydrated } from "@/components/store/cart-store";
 import { track } from "@/components/store/analytics";
 import { Price } from "@/components/store/price";
+import { Turnstile, type TurnstileHandle } from "@/components/store/turnstile";
 import { useQuote, type Quote } from "@/components/store/use-quote";
 import { Link, useRouter } from "@/i18n/navigation";
 import type { StoreCardDesign, StoreWrapTier } from "@/lib/wrapping";
@@ -38,8 +39,11 @@ export function CheckoutForm({
   wrapTiers,
   cardDesigns,
   satelliteKey,
+  turnstileKey,
 }: {
   bankakEnabled: boolean;
+  /** مفتاح Turnstile العام (D-186)، أو null إن لم يُفعَّل */
+  turnstileKey: string | null;
   wrapTiers: StoreWrapTier[];
   cardDesigns: StoreCardDesign[];
   /** مفتاح MapTiler العام لطبقة القمر الصناعي في منتقي الموقع (D-164)، أو null. */
@@ -54,6 +58,9 @@ export function CheckoutForm({
   const items = useCart();
   const hydrated = useHydrated();
   const [wrapTier, setWrapTier] = useState<Tier | null>(null);
+  // رمز Turnstile (D-186): يُستخدم مرة واحدة — بعد أي محاولة فاشلة يُطلب رمز جديد
+  const [botToken, setBotToken] = useState<string | null>(null);
+  const turnstile = useRef<TurnstileHandle>(null);
   const [card, setCard] = useState<CardState>({ on: false, designId: null, message: "", from: "" });
   const { quote, loading } = useQuote(items, wrapTier);
   // معرّف ثابت لهذه المحاولة: الإرسال مرتين (شبكة ضعيفة) لا ينشئ طلبين
@@ -105,6 +112,7 @@ export function CheckoutForm({
           cardFrom: card.on ? card.from.trim() || null : null,
           items,
           expectedTotalSdg: quote.totalSdg,
+          turnstileToken: botToken,
         });
         if (r.ok) {
           track("order_placed", { payment: effectivePayment, fulfillment, items: items.length });
@@ -114,13 +122,15 @@ export function CheckoutForm({
         }
         const known = te.has(r.code) ? r.code : "INVALID";
         setError(te(known as "INVALID", r.params ?? {}));
+        turnstile.current?.reset();
       } catch {
         setError(te("NETWORK"));
+        turnstile.current?.reset();
       }
     });
   };
 
-  const canSubmit = bankakEnabled && !pending && !loading && !!quote?.allAvailable;
+  const canSubmit = bankakEnabled && !pending && !loading && !!quote?.allAvailable && (!turnstileKey || !!botToken);
   const count = items.reduce((n, i) => n + i.qty, 0);
   const alert = error ? (
     <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
@@ -310,6 +320,9 @@ export function CheckoutForm({
               {t("ordersPaused")}
             </p>
           )}
+          {bankakEnabled && turnstileKey ? (
+            <Turnstile siteKey={turnstileKey} action="checkout" locale={locale} onToken={setBotToken} ref={turnstile} />
+          ) : null}
         </Section>
         <p className="px-1 text-xs text-muted-foreground">
           {t.rich("consent", {
