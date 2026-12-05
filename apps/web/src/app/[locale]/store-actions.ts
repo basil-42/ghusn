@@ -47,7 +47,6 @@ const orderSchema = z
     customerName: z.string().trim().min(2).max(80),
     phone: z.string().trim().min(6).max(20),
     fulfillment: z.enum(["DELIVERY", "PICKUP"]),
-    city: z.enum(["KHARTOUM", "BAHRI", "OMDURMAN"]).nullable(),
     address: z.string().trim().max(300).nullable(),
     /** إحداثيات من «حدّد موقعي» أو رابط خرائط ملصوق (D-163) — يُتحقق منه بـ normalizeLocation */
     location: z.string().trim().max(1000).nullable(),
@@ -65,7 +64,6 @@ const orderSchema = z
     /** رمز Turnstile (D-186) — يُتحقق منه في الخادم إن كان مفعّلاً */
     turnstileToken: z.string().max(2048).nullable().optional(),
   })
-  .refine((o) => o.fulfillment === "PICKUP" || !!o.city, { path: ["address"] })
   .refine((o) => o.fulfillment === "PICKUP" || !!normalizeLocation(o.location), { path: ["location"] });
 
 export type OrderResult =
@@ -80,12 +78,12 @@ export async function createOrderAction(input: unknown): Promise<OrderResult> {
   if (!parsed.success) {
     const path = parsed.error.issues[0]?.path[0];
     const code =
-      path === "address"
-        ? "ADDRESS"
-        : path === "location"
-          ? "LOCATION"
-          : path === "customerName"
-            ? "NAME"
+      path === "location"
+        ? "LOCATION"
+        : path === "customerName"
+          ? "NAME"
+          : path === "phone"
+            ? "INVALID_PHONE"
             : path === "cardMessage" || path === "cardFrom"
               ? "CARD_TOO_LONG"
               : "INVALID";
@@ -139,7 +137,6 @@ const proofLimiter = new SlidingWindowLimiter(10, 10 * 60 * 1000);
 /** إشعار بنكك من صفحة المتابعة (D-90): الرابط السرّي يكفي للتعريف، وحد للإغراق لكل عنوان. */
 export async function submitProofAction(_prev: ProofResult | null, formData: FormData): Promise<ProofResult> {
   const token = String(formData.get("token") ?? "");
-  const reference = String(formData.get("reference") ?? "");
   const image = formData.get("image");
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) return { ok: false, code: "PAYMENT_CLOSED" };
   if (!(image instanceof File) || image.size === 0) return { ok: false, code: "IMAGE_REQUIRED" };
@@ -147,7 +144,7 @@ export async function submitProofAction(_prev: ProofResult | null, formData: For
   if (proofLimiter.isLimited(ip)) return { ok: false, code: "RATE_LIMIT" };
   proofLimiter.hit(ip);
   try {
-    await submitPaymentProof(token, image, reference);
+    await submitPaymentProof(token, image);
   } catch (e) {
     if (e instanceof OrderError) return { ok: false, code: e.code };
     throw e;

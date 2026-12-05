@@ -61,7 +61,6 @@ export class OrderError extends Error {
       | "INVALID"
       | "BANKAK_UNAVAILABLE"
       | "PAYMENT_CLOSED"
-      | "INVALID_REFERENCE"
       | "IMAGE_TOO_LARGE"
       | "IMAGE_UNREADABLE"
       | "WRAP_UNAVAILABLE"
@@ -274,7 +273,6 @@ export interface CreateOrderInput {
   customerName: string;
   phone: string;
   fulfillment: Fulfillment;
-  city: DeliveryCity | null;
   address: string | null;
   /** رابط موقع التوصيل بعد normalizeLocation (D-163) — مطلوب للتوصيل */
   locationUrl: string | null;
@@ -321,7 +319,8 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
   const phone = normalizePhone(input.phone, "SD");
   if (!phone) throw new OrderError("INVALID_PHONE");
   const recipientPhone = input.recipientPhone ? normalizePhone(input.recipientPhone, "SD") : null;
-  if (input.recipientPhone && !recipientPhone) throw new OrderError("INVALID_RECIPIENT_PHONE");
+  // المستلم داخل السودان دائماً (D-188)
+  if (input.recipientPhone && !recipientPhone?.startsWith("+249")) throw new OrderError("INVALID_RECIPIENT_PHONE");
 
   const existing = await prisma.order.findUnique({
     where: { id: input.id },
@@ -445,7 +444,8 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
           customerId: customer.id,
           customerName: input.customerName,
           fulfillment: input.fulfillment,
-          city: input.fulfillment === "DELIVERY" ? input.city : null,
+          // المدينة أُلغيت من المتجر (D-188): الموقع على الخريطة يكفي — الطلبات القديمة تبقى بمدنها
+          city: null,
           address: input.fulfillment === "DELIVERY" ? input.address : null,
           locationUrl: input.fulfillment === "DELIVERY" ? input.locationUrl : null,
           recipientName: input.recipientName,
@@ -912,12 +912,10 @@ async function applyTransition(
 }
 
 /**
- * إشعار بنكك من صفحة المتابعة (D-90): صورة التحويل ورقم العملية. يُقبل داخل المهلة فقط والطلب
+ * إشعار بنكك من صفحة المتابعة (D-90): صورة التحويل وحدها (رقم العملية أُلغي — D-188). يُقبل داخل المهلة فقط والطلب
  * «بانتظار الدفع»؛ بعد رفض إشعار سابق يمكن الإرسال من جديد.
  */
-export async function submitPaymentProof(token: string, file: File, reference: string): Promise<void> {
-  const ref = reference.trim();
-  if (ref.length < 3 || ref.length > 60) throw new OrderError("INVALID_REFERENCE");
+export async function submitPaymentProof(token: string, file: File): Promise<void> {
   const order = await prisma.order.findUnique({
     where: { trackingToken: token },
     select: { id: true, status: true, paymentMethod: true, paymentDueAt: true },
@@ -941,7 +939,8 @@ export async function submitPaymentProof(token: string, file: File, reference: s
     throw e;
   }
   try {
-    await transitionOrder(order.id, "PAYMENT_REVIEW", null, { proof: { imageKey, reference: ref } });
+    // المطابقة مع كشف بنكك برقم الطلب في ملاحظة التحويل — المرجع فارغ (D-188)
+    await transitionOrder(order.id, "PAYMENT_REVIEW", null, { proof: { imageKey, reference: "" } });
   } catch (e) {
     // سُبق بإلغاء أو بإشعار آخر في نفس اللحظة
     if (e instanceof OrderActionError) throw new OrderError("PAYMENT_CLOSED");
@@ -956,12 +955,9 @@ export async function submitPaymentProof(token: string, file: File, reference: s
 export async function convertHold(
   orderId: string,
   file: File,
-  reference: string,
   actorId: string,
   force = false,
 ): Promise<{ ok: true } | { ok: false; short: string[] }> {
-  const ref = reference.trim();
-  if (ref.length < 3 || ref.length > 60) throw new OrderActionError("اكتبي رقم العملية من الإشعار (3 أحرف على الأقل).");
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     select: {
@@ -989,7 +985,7 @@ export async function convertHold(
     throw e;
   }
   await transitionOrder(orderId, "PAYMENT_REVIEW", actorId, {
-    proof: { imageKey, reference: ref },
+    proof: { imageKey, reference: "" },
     allowExpired: true,
   });
   return { ok: true };

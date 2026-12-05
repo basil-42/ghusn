@@ -10,39 +10,51 @@ import type { LatLng } from "./map-picker";
 // Leaflet وصور الخريطة لا تُحمَّل إلا عند الضغط على «حدّد على الخريطة» (D-164)
 const MapPicker = dynamic(() => import("./map-picker"), { ssr: false });
 
-/** مراكز مدن التوصيل — الخريطة تفتح على المدينة المختارة. */
-const CITY_CENTERS: Record<string, LatLng> = {
-  KHARTOUM: { lat: 15.5007, lng: 32.5599 },
-  BAHRI: { lat: 15.6406, lng: 32.5503 },
-  OMDURMAN: { lat: 15.6445, lng: 32.4777 },
-};
+/** الخريطة تفتح على ملتقى النيلين، فتظهر الخرطوم وبحري وأم درمان معاً (المدينة أُلغيت — D-188). */
+const START: LatLng = { lat: 15.6, lng: 32.52 };
+const COORDS = /^(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)$/;
 
 type State =
   { kind: "idle" } | { kind: "locating" } | { kind: "set"; value: string; label: string } | { kind: "error" };
+
+/** الحالة الأولى من قيمة محفوظة في مسودة النموذج (D-188): إحداثيات محددة، أو رابط ملصوق. */
+function initial(saved: string): { state: State; paste: string } {
+  const c = COORDS.exec(saved);
+  if (c) return { state: { kind: "set", value: saved, label: `${c[1]}, ${c[2]}` }, paste: "" };
+  return { state: { kind: "idle" }, paste: saved };
+}
 
 /**
  * موقع التوصيل (D-163): «حدّد موقعي الحالي» يأخذ الإحداثيات من الهاتف بعد موافقة العميل، أو يلصق رابطاً من
  * الخرائط/واتساب، أو يحدّده على الخريطة (D-164). القيمة تُرسل في حقل مخفي «location» والخادم يتحقق منها من جديد (normalizeLocation).
  */
-export function LocationField({ inputClass, satelliteKey }: { inputClass: string; satelliteKey: string | null }) {
+export function LocationField({
+  inputClass,
+  satelliteKey,
+  defaultValue = "",
+  onValue,
+}: {
+  inputClass: string;
+  satelliteKey: string | null;
+  /** القيمة المحفوظة في المسودة — تُقرأ عند أول عرض فقط */
+  defaultValue?: string;
+  /** كل تغيير في القيمة المرسلة، لحفظها في المسودة */
+  onValue?: (value: string) => void;
+}) {
   const t = useTranslations("checkout");
   const id = useId();
-  const [state, setState] = useState<State>({ kind: "idle" });
+  const [first] = useState(() => initial(defaultValue));
+  const [state, setState] = useState<State>(first.state);
   const [picker, setPicker] = useState<LatLng | null>(null);
 
   const setCoords = (lat: number, lng: number) => {
     const a = lat.toFixed(6);
     const b = lng.toFixed(6);
     setState({ kind: "set", value: `${a},${b}`, label: `${a}, ${b}` });
+    onValue?.(`${a},${b}`);
   };
 
-  const openMap = (e: React.MouseEvent<HTMLButtonElement>) => {
-    // المدينة من حقل الاختيار في النموذج نفسه؛ وإن لم تُختر فالخرطوم
-    const city = e.currentTarget.form?.elements.namedItem("city");
-    const chosen = city instanceof RadioNodeList ? city.value : "";
-    setPicker(CITY_CENTERS[chosen] ?? CITY_CENTERS.KHARTOUM!);
-  };
-  const [paste, setPaste] = useState("");
+  const [paste, setPaste] = useState(first.paste);
   const pasted = paste.trim() ? normalizeLocation(paste) : null;
   const value = state.kind === "set" ? state.value : (pasted ?? "");
 
@@ -79,7 +91,10 @@ export function LocationField({ inputClass, satelliteKey }: { inputClass: string
           </span>
           <button
             type="button"
-            onClick={() => setState({ kind: "idle" })}
+            onClick={() => {
+              setState({ kind: "idle" });
+              onValue?.(paste.trim());
+            }}
             className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-forest hover:bg-muted"
           >
             {t("locationChange")}
@@ -102,7 +117,7 @@ export function LocationField({ inputClass, satelliteKey }: { inputClass: string
           </button>
           <button
             type="button"
-            onClick={openMap}
+            onClick={() => setPicker(START)}
             className="flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] border-forest bg-card px-4 text-sm font-bold text-forest transition-[background-color,scale] duration-150 hover:bg-muted motion-safe:active:scale-[.98]"
           >
             <MapIcon aria-hidden className="size-4" strokeWidth={2} />
@@ -120,7 +135,10 @@ export function LocationField({ inputClass, satelliteKey }: { inputClass: string
               inputMode="url"
               dir="ltr"
               value={paste}
-              onChange={(e) => setPaste(e.target.value)}
+              onChange={(e) => {
+                setPaste(e.target.value);
+                onValue?.(e.target.value.trim());
+              }}
               placeholder="https://maps.app.goo.gl/…"
               aria-label={t("locationPaste")}
               aria-invalid={paste.trim() && !pasted ? true : undefined}
@@ -139,7 +157,7 @@ export function LocationField({ inputClass, satelliteKey }: { inputClass: string
       {picker ? (
         <MapPicker
           start={picker}
-          zoom={13}
+          zoom={12}
           satelliteKey={satelliteKey}
           onClose={() => setPicker(null)}
           onConfirm={(p) => {

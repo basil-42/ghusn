@@ -220,7 +220,7 @@ export function notifyPaymentProof(
     type: "PAYMENT_PROOF",
     priority: "URGENT",
     title: `إشعار دفع بنكك · ${o.number}`,
-    body: `رفع العميل صورة الإشعار ورقم العملية · ${sdg(o.totalSdg)}`,
+    body: `رفع العميل صورة الإشعار · ${sdg(o.totalSdg)}`,
     href: `/admin/orders/${o.id}`,
     orderId: o.id,
     dedupeKey: `PAYMENT_PROOF:${proofId}`,

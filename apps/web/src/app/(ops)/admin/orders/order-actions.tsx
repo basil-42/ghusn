@@ -161,9 +161,12 @@ export function OrderActions({
               description: "افتحي تطبيق بنكك الخاص بالمحل وقارني التحويل بهذه الأرقام قبل الاعتماد.",
               summary: [
                 { label: "المبلغ المطلوب", value: total },
-                { label: "رقم العملية في الإشعار", value: <bdi dir="ltr">{proofReference ?? "—"}</bdi> },
+                // الإشعارات الجديدة بلا رقم عملية (D-188): المطابقة برقم الطلب في ملاحظة التحويل
+                proofReference
+                  ? { label: "رقم العملية في الإشعار", value: <bdi dir="ltr">{proofReference}</bdi> }
+                  : { label: "ملاحظة التحويل", value: num },
               ],
-              acknowledge: "طابقتُ المبلغ ورقم العملية مع كشف بنكك",
+              acknowledge: "طابقتُ المبلغ والإشعار مع كشف بنكك",
               irreversible: "يُسجَّل المبلغ في محفظة بنكك ويُؤكَّد الطلب.",
               confirmLabel: "اعتماد الدفع",
               pendingLabel: "جارٍ الاعتماد…",
@@ -171,7 +174,7 @@ export function OrderActions({
           >
             <input type="hidden" name="proofId" value={pendingProofId} />
             <p className="text-sm text-muted-foreground">
-              طابقي المبلغ ورقم العملية مع كشف بنكك أولاً. يُسجَّل المبلغ في محفظة بنكك.
+              طابقي المبلغ وصورة الإشعار مع كشف بنكك أولاً. يُسجَّل المبلغ في محفظة بنكك.
             </p>
           </Step>
           <Step id={id} to="AWAITING_PAYMENT" label="الإشعار غير مطابق — رفض" variant="outline">

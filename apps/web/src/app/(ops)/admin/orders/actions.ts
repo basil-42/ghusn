@@ -163,12 +163,11 @@ export type ConvertState = { error?: string; success?: string; short?: string[] 
 export async function convertHoldAction(_prev: ConvertState, formData: FormData): Promise<ConvertState> {
   const session = await requirePermission({ order: ["payment"] });
   const id = String(formData.get("id") ?? "");
-  const reference = String(formData.get("reference") ?? "");
   const image = formData.get("image");
   const force = formData.get("force") === "1";
   if (!id || !(image instanceof File) || image.size === 0) return { error: "اختاري صورة الإشعار." };
   try {
-    const r = await convertHold(id, image, reference, session.user.id, force);
+    const r = await convertHold(id, image, session.user.id, force);
     if (!r.ok) return { short: r.short };
   } catch (e) {
     if (e instanceof OrderActionError) return { error: e.message };
