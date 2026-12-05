@@ -52,7 +52,8 @@ const orderSchema = z
     recipientName: z.string().trim().max(80).nullable(),
     recipientPhone: z.string().trim().max(20).nullable(),
     note: z.string().trim().max(300).nullable(),
-    payment: z.enum(["ON_RECEIPT", "BANKAK"]),
+    // كل الطلبات ببنكك مسبقاً (D-185)
+    payment: z.literal("BANKAK"),
     wrapTier,
     cardMessage: z.string().trim().max(CARD_MESSAGE_MAX).nullable(),
     cardDesignId: z.string().min(1).max(40).nullable(),
