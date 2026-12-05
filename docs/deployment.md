@@ -31,7 +31,7 @@
 1. hPanel ← VPS ← **OS & Panel** ← **Operating System** ← تبويب التطبيقات ← **Coolify** (Ubuntu 24.04 + Coolify مثبّت). هذا ما استخدمناه — **يغنيك عن الخطوة 2**.
 2. عيّن كلمة مرور root قوية (أو أضف مفتاح SSH من جهازك — أفضل). لا تحفظها في صورة.
 3. انسخ **عنوان IP** للخادم.
-4. hPanel ← VPS ← **Firewall**: اسمح بالمنافذ `22` (SSH) و`80` و`443` و`8000` (لوحة Coolify مؤقتاً).
+4. hPanel ← VPS ← **Firewall**: اسمح بالمنافذ `22` (SSH) و`80` و`443` و`8000` (لوحة Coolify مؤقتاً — يُغلق بعد ربط اللوحة بنطاق، انظر «تأمين لوحة Coolify»).
 
 ### 2) تثبيت Coolify (فقط إن لم تستخدم القالب)
 من Terminal على الماك:
@@ -154,7 +154,7 @@ openssl s_client -connect IP_الخادم:443 -servername www.ghusn.store </dev/
 
 ## د. خيارات أثناء التجربة
 - **قفل الموقع عن العامة:** Cloudflare ← Zero Trust ← Access ← Application لـ `ghusn.store` ← سياسة: بريدك وبريد أخواتك فقط (رمز يصل بالبريد). يُزال القفل عند الافتتاح.
-- **إغلاق المنفذ 8000:** Coolify ← Settings ← Instance Domain: `https://coolify.ghusn.store` (سجل A رمادي له)، ثم احذف المنفذ 8000 من جدار الحماية.
+- **إغلاق المنفذ 8000:** تم — انظر «تأمين لوحة Coolify (D-190)».
 
 ## و. قياس الزيارات — Umami (D-108)
 الكود جاهز؛ يكفي تثبيت Umami وضبط متغيرين.
@@ -188,3 +188,26 @@ UMAMI_WEBSITE_ID=القيمة-المنسوخة
 1. Cloudflare ← **Turnstile** ← **Add widget**: الاسم `Ghusn checkout`، النطاق `ghusn.store`، الوضع **Managed**.
 2. في Coolify ← تطبيق غصن ← Environment Variables: `TURNSTILE_SITE_KEY` (العام) و`TURNSTILE_SECRET_KEY` (السري) ← Save ← Restart.
 3. التحقق: صفحة إتمام الطلب تُظهر مربع Cloudflare، والطلب يُنشأ بعد اكتماله. بلا المفتاحين يعمل المتجر بلا تحقق.
+
+## تأمين لوحة Coolify (D-190)
+الوضع الحالي (منذ 2026-12-05): اللوحة على **`https://coolify.ghusn.store`** فقط، والدخول بالـ IP مغلق.
+
+1. **Cloudflare ← DNS:** سجل `CNAME` باسم `coolify` يشير إلى `ghusn.store`، **Proxied** (مثل `www` و`stats`).
+2. **Coolify ← Settings ← General ← URL:** `https://coolify.ghusn.store` (يُحفظ بـ Enter). يصدر Coolify الشهادة وحده خلال دقيقة.
+3. **التحقق بخطوتين:** Coolify ← اسمك أسفل القائمة ← Profile ← Two-factor Authentication. رموز الاسترداد محفوظة خارج الجهاز — بلا الجوال ولا الرموز لا دخول.
+4. **جدار Hostinger** (hPanel ← VPS ← Security ← **Firewall**)، مجموعة `Ghusn` مفعّلة على الخادم:
+
+   | Action | Protocol | Port | Source |
+   |---|---|---|---|
+   | Accept | SSH | 22 | Any |
+   | Accept | HTTP | 80 | Any |
+   | Accept | HTTPS | 443 | Any |
+   | Drop | Any | Any | Any (افتراضية) |
+
+   كل ما عداها مغلق: `8000` (اللوحة بالـ IP) و`6001`/`6002` (Coolify يمرّر الطرفية والتحديث اللحظي عبر HTTPS) و`5432`. استخدم جدار Hostinger لا `ufw`: Docker يتجاوز `ufw`. بعد أي تعديل على القواعد اضغط **Apply changes**.
+5. **قاعدة البيانات:** `ghusn-db` ← Access = **Private** (لا منفذ عام).
+6. **التنظيف التلقائي:** Servers ← localhost ← **Docker Cleanup**: يومياً `0 0 * * *` UTC؛ Unused volumes = **Keep**، Application images = **Keep retained images** (يحفظ نسخ التراجع). **Advanced ← Disk usage:** تنبيه عند 80% (يصل فقط بعد ضبط Notifications).
+
+**ممنوع على الخادم:** `docker volume prune` و`docker system prune --volumes` — قد يحذفان قاعدة البيانات والصور. للفحص فقط: `df -h /` و`docker system df`.
+
+**إن أغلقت على نفسك:** hPanel ← Firewall ← أطفئ المجموعة ← **Apply changes** (يعود كل شيء فوراً)، أو استخدم **Web console** من hPanel.
