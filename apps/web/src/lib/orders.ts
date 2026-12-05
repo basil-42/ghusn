@@ -277,8 +277,8 @@ export interface CreateOrderInput {
   recipientName: string | null;
   recipientPhone: string | null;
   note: string | null;
-  /** عند الاستلام (نقداً للمندوب أو في المحل) أو تحويل بنكك مسبقاً. */
-  payment: "ON_RECEIPT" | "BANKAK";
+  /** كل طلبات المتجر بتحويل بنكك مسبقاً (D-185) — لا دفع عند الاستلام. */
+  payment: "BANKAK";
   /** التغليف (D-165): «عادي» أو «فاخر» أو بدون، وبطاقة الإهداء (الشكل، الرسالة، «من»). */
   wrapTier: WrapTier | null;
   cardMessage: string | null;
@@ -357,10 +357,11 @@ export async function createWebOrder(input: CreateOrderInput): Promise<{ number:
   if (!totals.totalSdg.eq(input.expectedTotalSdg)) {
     throw new OrderError("PRICE_CHANGED", { total: totals.totalSdg.toFixed(0) });
   }
-  // التوصيل لا يُرسل إلا بعد تحويل بنكك (D-143): لا دفع عند الاستلام مع المندوب. الاستلام من المحل: بنكك أو في المحل
-  if (input.fulfillment === "DELIVERY" && input.payment !== "BANKAK") throw new OrderError("DELIVERY_NEEDS_BANKAK");
-  const paymentMethod = input.payment === "BANKAK" ? "BANKAK" : "IN_SHOP";
-  if (paymentMethod === "BANKAK" && !(await bankakAccount())) throw new OrderError("BANKAK_UNAVAILABLE");
+  // كل طلب من المتجر بتحويل بنكك مسبقاً، توصيلاً أو استلاماً (D-185، قرار باسل ضد الطلبات الوهمية):
+  // لا يُجهَّز شيء قبل وصول الإشعار، وغير المدفوع يُلغى تلقائياً بعد المهلة ويُحرَّر حجزه
+  if (input.payment !== "BANKAK") throw new OrderError("DELIVERY_NEEDS_BANKAK");
+  const paymentMethod = "BANKAK" as const;
+  if (!(await bankakAccount())) throw new OrderError("BANKAK_UNAVAILABLE");
 
   const now = new Date();
   // بنكك: السعر والمخزون محجوزان 24 ساعة حتى يصل الإشعار (D-12)

@@ -457,12 +457,8 @@ async function orders(
     .filter((c) => !c.p.inactive && !c.p.noPrice)
     .flatMap((c) => c.variantIds)
     .filter((id) => (stock.get(id) ?? 0) >= 2);
-  const plan: { to: ("CONFIRMED" | "PREPARING")[] }[] = [
-    { to: [] },
-    { to: [] },
-    { to: ["CONFIRMED"] },
-    { to: ["CONFIRMED", "PREPARING"] },
-  ];
+  // كل طلبات المتجر ببنكك مسبقاً (D-185): تبقى «بانتظار الدفع» حتى يُرفع إشعار — وتحتاج رقم بنكك في الضبط
+  const plan: { to: ("CONFIRMED" | "PREPARING")[] }[] = [{ to: [] }, { to: [] }, { to: [] }, { to: [] }];
   for (const [i, step] of plan.entries()) {
     const items = [{ variantId: pick(pool), qty: 1 }];
     const quote = await quoteCart("ar", items);
@@ -480,7 +476,7 @@ async function orders(
         recipientName: null,
         recipientPhone: null,
         note: i === 0 ? "أرجو تغليفها كهدية" : null,
-        payment: "ON_RECEIPT",
+        payment: "BANKAK",
         wrapTier: null,
         cardMessage: null,
         cardDesignId: null,

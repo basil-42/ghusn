@@ -58,17 +58,10 @@ export function CheckoutForm({
   const { quote, loading } = useQuote(items, wrapTier);
   // معرّف ثابت لهذه المحاولة: الإرسال مرتين (شبكة ضعيفة) لا ينشئ طلبين
   const [orderId] = useState(() => createId());
-  // التوصيل ببنكك مسبقاً فقط (D-143): بلا بنكك يبقى الاستلام من المحل
-  const [fulfillment, setFulfillment] = useState<"DELIVERY" | "PICKUP">(bankakEnabled ? "DELIVERY" : "PICKUP");
-  const [payment, setPayment] = useState<"ON_RECEIPT" | "BANKAK">(bankakEnabled ? "BANKAK" : "ON_RECEIPT");
-  const fulfillments = bankakEnabled ? (["DELIVERY", "PICKUP"] as const) : (["PICKUP"] as const);
-  const payments =
-    fulfillment === "DELIVERY"
-      ? (["BANKAK"] as const)
-      : bankakEnabled
-        ? (["ON_RECEIPT", "BANKAK"] as const)
-        : (["ON_RECEIPT"] as const);
-  const effectivePayment = fulfillment === "DELIVERY" ? "BANKAK" : bankakEnabled ? payment : "ON_RECEIPT";
+  // كل الطلبات ببنكك مسبقاً، توصيلاً أو استلاماً (D-185) — بلا رقم بنكك في الضبط لا يُقبل طلب
+  const [fulfillment, setFulfillment] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
+  const fulfillments = ["DELIVERY", "PICKUP"] as const;
+  const effectivePayment = "BANKAK" as const;
   const [gift, setGift] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +120,7 @@ export function CheckoutForm({
     });
   };
 
-  const canSubmit = !pending && !loading && !!quote?.allAvailable;
+  const canSubmit = bankakEnabled && !pending && !loading && !!quote?.allAvailable;
   const count = items.reduce((n, i) => n + i.qty, 0);
   const alert = error ? (
     <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
@@ -306,28 +299,17 @@ export function CheckoutForm({
         </Section>
 
         <Section n={4} title={t("payment")}>
-          <fieldset className="grid gap-2.5 sm:grid-cols-2">
-            <legend className="sr-only">{t("payment")}</legend>
-            {payments.map((m) => (
-              <label key={m} className={choice}>
-                <input
-                  type="radio"
-                  name="payment"
-                  value={m}
-                  checked={effectivePayment === m}
-                  onChange={() => setPayment(m)}
-                  className="peer sr-only"
-                />
-                <span aria-hidden className={dot} />
-                <span className="min-w-0">
-                  <b className="block text-sm">{m === "BANKAK" ? t("bankak") : t("payOnReceipt")}</b>
-                  <span className={`${hint} leading-relaxed`}>
-                    {m === "BANKAK" ? t("bankakHint") : t("inShopHint")}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          {bankakEnabled ? (
+            <div className="flex flex-col gap-1 rounded-xl border border-forest bg-ivory/60 p-3.5">
+              <b className="text-sm">{t("bankak")}</b>
+              <span className={`${hint} leading-relaxed`}>{t("bankakHint")}</span>
+              <span className={`${hint} leading-relaxed`}>{t("bankakOnly")}</span>
+            </div>
+          ) : (
+            <p role="alert" className="rounded-xl bg-gold/10 p-3.5 text-sm font-semibold text-warning">
+              {t("ordersPaused")}
+            </p>
+          )}
         </Section>
         <p className="px-1 text-xs text-muted-foreground">
           {t.rich("consent", {
