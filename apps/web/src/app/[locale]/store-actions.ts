@@ -17,6 +17,8 @@ import {
 } from "@/lib/orders";
 import { imageUrl } from "@/lib/product-images";
 import { SlidingWindowLimiter, clientIp } from "@/lib/rate-limit";
+import { verifyTurnstile } from "@/lib/turnstile";
+import { prisma } from "@ghusn/db";
 
 const items = z
   .array(z.object({ variantId: z.string().min(1).max(40), qty: z.number().int().min(1).max(MAX_LINE_QTY) }))
@@ -60,6 +62,8 @@ const orderSchema = z
     cardFrom: z.string().trim().max(CARD_FROM_MAX).nullable(),
     items,
     expectedTotalSdg: z.string().regex(/^\d{1,12}$/),
+    /** رمز Turnstile (D-186) — يُتحقق منه في الخادم إن كان مفعّلاً */
+    turnstileToken: z.string().max(2048).nullable().optional(),
   })
   .refine((o) => o.fulfillment === "PICKUP" || !!o.city, { path: ["address"] })
   .refine((o) => o.fulfillment === "PICKUP" || !!normalizeLocation(o.location), { path: ["location"] });
@@ -88,17 +92,24 @@ export async function createOrderAction(input: unknown): Promise<OrderResult> {
   }
   const ip = clientIp(await headers());
   if (limiter.isLimited(ip)) return { ok: false, code: "RATE_LIMIT" };
+  // التحقق من الإنسان (D-186) — إلا لإعادة إرسال طلب أُنشئ فعلاً (شبكة ضعيفة: نفس المعرّف، والرمز استُهلك)
+  const { turnstileToken, ...data } = parsed.data;
+  const resent = await prisma.order.findUnique({ where: { id: data.id }, select: { id: true } });
+  if (!resent && (await verifyTurnstile(turnstileToken, ip)) === "failed") {
+    limiter.hit(ip);
+    return { ok: false, code: "BOT_CHECK" };
+  }
   const blank = (v: string | null) => v || null;
   try {
     const r = await createWebOrder({
-      ...parsed.data,
-      address: blank(parsed.data.address),
-      locationUrl: parsed.data.fulfillment === "DELIVERY" ? normalizeLocation(parsed.data.location) : null,
-      recipientName: blank(parsed.data.recipientName),
-      recipientPhone: blank(parsed.data.recipientPhone),
-      note: blank(parsed.data.note),
-      cardMessage: blank(parsed.data.cardMessage),
-      cardFrom: blank(parsed.data.cardFrom),
+      ...data,
+      address: blank(data.address),
+      locationUrl: data.fulfillment === "DELIVERY" ? normalizeLocation(data.location) : null,
+      recipientName: blank(data.recipientName),
+      recipientPhone: blank(data.recipientPhone),
+      note: blank(data.note),
+      cardMessage: blank(data.cardMessage),
+      cardFrom: blank(data.cardFrom),
     });
     limiter.hit(ip);
     return { ok: true, ...r };

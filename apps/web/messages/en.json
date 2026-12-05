@@ -252,7 +252,8 @@
     "CARD_TOO_LONG": "The card message is longer than 150 characters.",
     "TRACK_NOT_FOUND": "We couldn't find an order with this number and phone. Check the details or contact us.",
     "LOCATION": "Set the delivery location: tap “Use my current location” or “Pick on the map”, or paste a location link.",
-    "CARD_DESIGN_UNAVAILABLE": "That card design is no longer available. Choose another."
+    "CARD_DESIGN_UNAVAILABLE": "That card design is no longer available. Choose another.",
+    "BOT_CHECK": "We couldn't verify you're not a bot. Wait a moment for the check to finish, then try again."
   },
   "order": {
     "title": "Order {number}",

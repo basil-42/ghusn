@@ -1,3 +1,5 @@
+import { TURNSTILE_ORIGIN, turnstileSiteKey } from "./turnstile";
+
 /**
  * رؤوس الحماية (D-110). سياسة المحتوى (CSP) تُحسب عند كل طلب صفحة في proxy.ts — فتفعيل Umami أو
  * تغيير النطاق لا يحتاج إعادة بناء؛ والرؤوس الثابتة في next.config.ts لكل الردود.
@@ -9,6 +11,8 @@ export interface CspOptions {
   https: boolean;
   /** أصل سكربت Umami إن كان مفعّلاً (مثل https://stats.ghusn.store). */
   analyticsOrigin: string | null;
+  /** Cloudflare Turnstile مفعّل (D-186): سكربته وإطاره من challenges.cloudflare.com. */
+  turnstile?: boolean;
 }
 
 /**
@@ -19,20 +23,22 @@ export interface CspOptions {
  * - صور الخريطة في منتقي موقع التوصيل (D-164): OpenStreetMap، وMapTiler لطبقة القمر الصناعي. البحث يمر بخادمنا.
  * - الإطارات: خرائط Google المضمّنة فقط (خريطة المحل في «عن غصن»، D-161) — والرابط نفسه مقيّد في الضبط
  *   بـ https://www.google.com/maps/embed.
+ * - Turnstile (D-186): السكربت والإطار من challenges.cloudflare.com فقط حين يكون مفعّلاً.
  */
-export function contentSecurityPolicy({ dev, https, analyticsOrigin }: CspOptions): string {
+export function contentSecurityPolicy({ dev, https, analyticsOrigin, turnstile = false }: CspOptions): string {
   const extra = analyticsOrigin ? ` ${analyticsOrigin}` : "";
+  const cf = turnstile ? ` ${TURNSTILE_ORIGIN}` : "";
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${extra}`,
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${extra}${cf}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://tile.openstreetmap.org https://api.maptiler.com",
     "font-src 'self' data:",
-    `connect-src 'self'${extra}${dev ? " ws: wss:" : ""}`,
+    `connect-src 'self'${extra}${cf}${dev ? " ws: wss:" : ""}`,
     "media-src 'self'",
     "worker-src 'self'",
     "manifest-src 'self'",
-    "frame-src https://www.google.com",
+    `frame-src https://www.google.com${cf}`,
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -59,6 +65,7 @@ export function pageSecurityHeaders(env: Record<string, string | undefined> = pr
     dev: env.NODE_ENV !== "production",
     https,
     analyticsOrigin: env.UMAMI_WEBSITE_ID ? originOf(env.UMAMI_SCRIPT_URL) : null,
+    turnstile: !!turnstileSiteKey(env),
   });
   return [
     ["Content-Security-Policy", csp],

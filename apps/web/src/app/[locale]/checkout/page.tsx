@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { bankakAccount } from "@/lib/settings";
+import { turnstileSiteKey } from "@/lib/turnstile";
 import { listStoreCardDesigns, listStoreWrapTiers } from "@/lib/wrapping";
 import { CheckoutForm } from "./checkout-form";
 
@@ -26,6 +27,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ local
         wrapTiers={await listStoreWrapTiers(locale)}
         cardDesigns={await listStoreCardDesigns(locale)}
         satelliteKey={process.env.MAPTILER_KEY || null}
+        turnstileKey={turnstileSiteKey()}
       />
     </div>
   );

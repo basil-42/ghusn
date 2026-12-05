@@ -183,3 +183,8 @@ UMAMI_WEBSITE_ID=القيمة-المنسوخة
 | Coolify اختار Docker Compose والنشر فشل | Build Pack ← **Dockerfile** (الخطوة 6) |
 | «Not secure» على جهاز واحد فقط والشهادة من برنامج حماية (مثل ReasonLabs/RAV) | برنامج الحماية يعترض HTTPS على ذلك الجهاز — ليس خللاً في الموقع. جرّب من الجوال على بيانات الهاتف |
 | الدخول يرجع لصفحة الدخول | `APP_URL`/`BETTER_AUTH_URL` لا يطابقان الرابط الذي تفتحه (مع/بدون www) |
+
+## Cloudflare Turnstile (D-186)
+1. Cloudflare ← **Turnstile** ← **Add widget**: الاسم `Ghusn checkout`، النطاق `ghusn.store`، الوضع **Managed**.
+2. في Coolify ← تطبيق غصن ← Environment Variables: `TURNSTILE_SITE_KEY` (العام) و`TURNSTILE_SECRET_KEY` (السري) ← Save ← Restart.
+3. التحقق: صفحة إتمام الطلب تُظهر مربع Cloudflare، والطلب يُنشأ بعد اكتماله. بلا المفتاحين يعمل المتجر بلا تحقق.
