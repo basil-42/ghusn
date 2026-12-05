@@ -470,7 +470,6 @@ async function orders(
         customerName: customer[1],
         phone: customer[0],
         fulfillment: "PICKUP",
-        city: null,
         address: null,
         locationUrl: null,
         recipientName: null,

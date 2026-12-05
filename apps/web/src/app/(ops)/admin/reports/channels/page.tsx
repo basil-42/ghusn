@@ -8,7 +8,6 @@ import { PrintHeader } from "@/components/admin/print-header";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePermission } from "@/lib/auth/session";
 import { formatAmount, formatMargin } from "@/lib/format";
-import { CITY_LABELS } from "@/lib/orders";
 import { compareLabel, periodLine, readReportPeriod } from "@/lib/report-period";
 import { channelsReport, type ChannelsReport } from "@/lib/store-reports";
 import { cn } from "@/lib/utils";
@@ -127,18 +126,14 @@ export default async function ChannelsReportPage({
       <Card>
         <CardHeader>
           <CardTitle>طلبات المتجر المسلّمة ({storeOrders})</CardTitle>
-          <CardDescription>كيف وصلت، وإلى أين.</CardDescription>
+          <CardDescription>كيف وصلت، ومن أين جاءت.</CardDescription>
         </CardHeader>
         {storeOrders ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
             {[
               {
                 title: "طريقة الاستلام",
                 rows: r.fulfillment.map((f) => ({ label: FULFILLMENT[f.key] ?? f.key, count: f.count })),
-              },
-              {
-                title: "المدينة (توصيل)",
-                rows: r.cities.map((c) => ({ label: c.key ? CITY_LABELS[c.key] : "غير محددة", count: c.count })),
               },
               {
                 title: "مصدر الطلب",

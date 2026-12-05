@@ -171,7 +171,7 @@ export type CustomersReport = Awaited<ReturnType<typeof customersReport>>;
  */
 export async function channelsReport(range: Range) {
   const w = { gte: range.start, lt: range.end };
-  const [sales, returns, orders, byFulfillment, byCity, byChannel] = await Promise.all([
+  const [sales, returns, orders, byFulfillment, byChannel] = await Promise.all([
     prisma.sale.aggregate({
       where: { createdAt: w },
       _count: true,
@@ -187,11 +187,6 @@ export async function channelsReport(range: Range) {
       _sum: { totalSdg: true, revenueUsd: true, cogsUsd: true },
     }),
     prisma.order.groupBy({ by: ["fulfillment"], where: { status: "DELIVERED", deliveredAt: w }, _count: true }),
-    prisma.order.groupBy({
-      by: ["city"],
-      where: { status: "DELIVERED", deliveredAt: w, fulfillment: "DELIVERY" },
-      _count: true,
-    }),
     prisma.order.groupBy({ by: ["channel"], where: { status: "DELIVERED", deliveredAt: w }, _count: true }),
   ]);
   const shopSdg = dec(s(sales._sum.totalSdg)).minus(s(returns._sum.refundSdg));
@@ -213,7 +208,6 @@ export async function channelsReport(range: Range) {
     shop: view(sales._count, shopSdg, shopUsd, shopProfit, s(sales._sum.totalSdg)),
     store: view(orders._count, storeSdg, storeUsd, storeProfit, s(orders._sum.totalSdg)),
     fulfillment: byFulfillment.map((g) => ({ key: g.fulfillment, count: g._count })),
-    cities: byCity.map((g) => ({ key: g.city, count: g._count })).sort((a, b) => b.count - a.count),
     channels: byChannel.map((g) => ({ key: g.channel, count: g._count })).sort((a, b) => b.count - a.count),
   };
 }

@@ -7,6 +7,7 @@ import { clearCart } from "@/components/store/cart-store";
 import { CopyButton } from "@/components/store/copy-button";
 import { Price } from "@/components/store/price";
 import { useRouter } from "@/i18n/navigation";
+import { clearDraft } from "../../checkout/draft";
 import { PaymentProofForm } from "./payment-proof-form";
 
 /** الحجز المؤقت المحفوظ في المتصفح — لشريط «لديك طلب لم يكتمل» (D-187). */
@@ -64,6 +65,7 @@ export function PayStep({
     track("order_placed", { payment: "BANKAK" });
     clearHold();
     clearCart();
+    clearDraft();
     router.push(`/o/${hold.token}?new=1`);
   }, [hold.token, router]);
 

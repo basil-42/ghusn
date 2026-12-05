@@ -1,15 +1,17 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useActionState, useEffect } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "@/i18n/navigation";
 import { submitProofAction, type ProofResult } from "../../store-actions";
 import { ImageInput } from "@/components/image-input";
 
-const input = "min-h-12 w-full rounded-xl border border-input bg-card px-3";
 const MAX_BYTES = 10 * 1024 * 1024;
 
-/** رفع إشعار بنكك (D-90): صورة + رقم العملية. الخادم يتحقق من المهلة والحالة. */
+/**
+ * رفع إشعار بنكك (D-90): الصورة وحدها (D-188). الخادم يتحقق من المهلة والحالة.
+ * إرسال يدوي بدل `action`: نموذج React 19 يُفرَّغ بعد الإرسال، فتضيع الصورة المختارة عند أي خطأ.
+ */
 export function PaymentProofForm({
   token,
   confirm = false,
@@ -23,7 +25,8 @@ export function PaymentProofForm({
   const t = useTranslations("order");
   const te = useTranslations("errors");
   const router = useRouter();
-  const [state, action, pending] = useActionState<ProofResult | null, FormData>(submitProofAction, null);
+  const [state, setState] = useState<ProofResult | null>(null);
+  const [pending, start] = useTransition();
 
   useEffect(() => {
     if (!state?.ok) return;
@@ -35,13 +38,21 @@ export function PaymentProofForm({
 
   return (
     <form
-      action={action}
       onSubmit={(e) => {
-        const file = new FormData(e.currentTarget).get("image");
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        const file = form.get("image");
         if (file instanceof File && file.size > MAX_BYTES) {
-          e.preventDefault();
           window.alert(te("IMAGE_TOO_LARGE"));
+          return;
         }
+        start(async () => {
+          try {
+            setState(await submitProofAction(null, form));
+          } catch {
+            setState({ ok: false, code: "NETWORK" });
+          }
+        });
       }}
       className="flex flex-col gap-3"
     >
@@ -56,10 +67,6 @@ export function PaymentProofForm({
           accept="image/jpeg,image/png,image/webp"
           className="text-sm file:me-3 file:min-h-11 file:rounded-xl file:border-0 file:bg-muted file:px-4 file:font-semibold"
         />
-      </label>
-      <label className="flex flex-col gap-1">
-        <span className="font-semibold">{t("reference")}</span>
-        <input name="reference" required minLength={3} maxLength={60} dir="ltr" className={input} />
       </label>
       {error ? (
         <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">

@@ -4,7 +4,8 @@ import { createId } from "@paralleldrive/cuid2";
 import { Check, ChevronDown, Info, Plus } from "lucide-react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
-import { useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { composePhone, isPhoneCountry } from "@ghusn/core";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useCart, useHydrated } from "@/components/store/cart-store";
 import { track } from "@/components/store/analytics";
 import { Price } from "@/components/store/price";
@@ -14,10 +15,11 @@ import { Link } from "@/i18n/navigation";
 import type { StoreCardDesign, StoreWrapTier } from "@/lib/wrapping";
 import { createOrderAction } from "../store-actions";
 import { PayStep, clearHold, saveHold, type StoredHold } from "../o/[token]/pay-step";
+import { readDraft, saveDraft, type CheckoutDraft } from "./draft";
 import { LocationField } from "./location-field";
-import { WrapCard, type CardState, type Tier } from "./wrap-card";
+import { PhoneField } from "./phone-field";
+import { WrapCard } from "./wrap-card";
 
-const CITIES = ["KHARTOUM", "BAHRI", "OMDURMAN"] as const;
 const input =
   "h-[46px] w-full rounded-[10px] border border-input bg-card px-3 text-sm focus-visible:border-sage focus-visible:outline-2 focus-visible:outline-sage";
 const area = `${input} h-auto py-2.5 leading-relaxed`;
@@ -34,6 +36,7 @@ const dot =
  * إتمام الطلب كضيف (D-88) بتصميم D-98: أقسام مرقّمة (بياناتك، الاستلام، التغليف والبطاقة، الدفع) وملخص
  * بالصور يبقى ظاهراً على الكمبيوتر؛ على الجوال الملخص سطر قابل للفتح وشريط ثابت بالإجمالي وزر التأكيد.
  * الخادم يعيد حساب كل شيء؛ الإجمالي المعروض يُرسل للتأكد أن السعر لم يتغيّر.
+ * كل الخانات محكومة بمسودة تُحفظ في المتصفح (D-188): لا تضيع بعد خطأ، ولا عند «تعديل»، ولا بعد إعادة التحميل.
  */
 export function CheckoutForm({
   bankakEnabled,
@@ -54,28 +57,29 @@ export function CheckoutForm({
   satelliteKey: string | null;
 }) {
   const t = useTranslations("checkout");
-  const cityLabel = useId();
   const te = useTranslations("errors");
   const tc = useTranslations("cart");
   const locale = useLocale();
   const items = useCart();
   const hydrated = useHydrated();
-  const [wrapTier, setWrapTier] = useState<Tier | null>(null);
+  const [draft, setDraft] = useState<CheckoutDraft>(readDraft);
+  const set = <K extends keyof CheckoutDraft>(k: K, v: CheckoutDraft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  useEffect(() => saveDraft(draft), [draft]);
+  // بعد محاولة إرسال فاشلة تظهر أخطاء خانات الهاتف دون انتظار مغادرتها
+  const [tried, setTried] = useState(false);
+  const { fulfillment, gift, wrapTier, card } = draft;
   // رمز Turnstile (D-186): يُستخدم مرة واحدة — بعد أي محاولة فاشلة يُطلب رمز جديد
   const [botToken, setBotToken] = useState<string | null>(null);
   const turnstile = useRef<TurnstileHandle>(null);
-  const [card, setCard] = useState<CardState>({ on: false, designId: null, message: "", from: "" });
   const { quote, loading } = useQuote(items, wrapTier);
   // معرّف ثابت لهذه المحاولة: الإرسال مرتين (شبكة ضعيفة) لا ينشئ طلبين
   const [orderId, setOrderId] = useState(() => createId());
   // بعد «متابعة للدفع»: حجز مؤقت ساعة، وخطوة الدفع في نفس الصفحة (D-187)
   const [hold, setHold] = useState<StoredHold | null>(null);
   // كل الطلبات ببنكك مسبقاً، توصيلاً أو استلاماً (D-185) — بلا رقم بنكك في الضبط لا يُقبل طلب
-  const [fulfillment, setFulfillment] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
   const fulfillments = ["DELIVERY", "PICKUP"] as const;
   const effectivePayment = "BANKAK" as const;
-  const [gift, setGift] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(() => !!draft.note);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -121,24 +125,35 @@ export function CheckoutForm({
     );
   }
 
-  const submit = (form: FormData) => {
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    // إرسال يدوي بدل `action`: نموذج React 19 يُفرَّغ بعد كل إرسال، فكانت البيانات تضيع عند أي خطأ
+    e.preventDefault();
     if (!quote) return;
     setError(null);
-    const s = (k: string) => String(form.get(k) ?? "").trim() || null;
+    setTried(true);
+    const country = isPhoneCountry(draft.phoneCountry) ? draft.phoneCountry : "SD";
+    const phone = composePhone(country, draft.phone);
+    const recipientPhone = gift && draft.recipientPhone.trim() ? composePhone("SD", draft.recipientPhone) : null;
+    if (!phone || (gift && draft.recipientPhone.trim() && !recipientPhone)) {
+      setError(te(!phone ? "INVALID_PHONE" : "INVALID_RECIPIENT_PHONE"));
+      return;
+    }
+    const s = (v: string) => v.trim() || null;
+    // القيمة المرسلة نفسها في الحقل المخفي (إحداثيات أو رابط موحّد)
+    const location = s(String(new FormData(e.currentTarget).get("location") ?? ""));
     start(async () => {
       try {
         const r = await createOrderAction({
           id: orderId,
           locale,
-          customerName: s("customerName") ?? "",
-          phone: s("phone") ?? "",
+          customerName: draft.customerName.trim(),
+          phone,
           fulfillment,
-          city: fulfillment === "DELIVERY" ? s("city") : null,
-          address: fulfillment === "DELIVERY" ? s("address") : null,
-          location: fulfillment === "DELIVERY" ? s("location") : null,
-          recipientName: gift ? s("recipientName") : null,
-          recipientPhone: gift ? s("recipientPhone") : null,
-          note: s("note"),
+          address: fulfillment === "DELIVERY" ? s(draft.address) : null,
+          location: fulfillment === "DELIVERY" ? location : null,
+          recipientName: gift ? s(draft.recipientName) : null,
+          recipientPhone,
+          note: noteOpen ? s(draft.note) : null,
           payment: effectivePayment,
           // المستوى المختار إن بقي متاحاً لهذه السلة (الإجمالي المرسل محسوب على هذا الأساس)
           wrapTier: quote.wrap?.tier ?? null,
@@ -191,7 +206,7 @@ export function CheckoutForm({
   const summary = <SummaryBody quote={quote} fulfillment={fulfillment} />;
 
   return (
-    <form action={submit} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_370px]">
+    <form onSubmit={submit} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_370px]">
       {/* الجوال: الملخص سطر يُفتح عند الحاجة */}
       <details className="group rounded-xl border border-line bg-card lg:hidden">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
@@ -213,21 +228,29 @@ export function CheckoutForm({
           <div className="grid gap-3 sm:grid-cols-2">
             <label className={field}>
               <span className={label}>{t("name")}</span>
-              <input name="customerName" required minLength={2} maxLength={80} autoComplete="name" className={input} />
-            </label>
-            <label className={field}>
-              <span className={label}>{t("phone")}</span>
               <input
-                name="phone"
+                name="customerName"
                 required
-                inputMode="tel"
-                autoComplete="tel"
-                dir="ltr"
-                maxLength={20}
-                className={`${input} text-end`}
+                minLength={2}
+                maxLength={80}
+                autoComplete="name"
+                value={draft.customerName}
+                onChange={(e) => set("customerName", e.target.value)}
+                className={input}
               />
-              <span className={hint}>{t("phoneHint")}</span>
             </label>
+            <PhoneField
+              label={t("phone")}
+              name="phone"
+              required
+              country={draft.phoneCountry}
+              onCountry={(c) => set("phoneCountry", c)}
+              value={draft.phone}
+              onValue={(v) => set("phone", v)}
+              showErrors={tried}
+              inputClass={input}
+              locale={locale}
+            />
           </div>
         </Section>
 
@@ -241,7 +264,7 @@ export function CheckoutForm({
                   name="fulfillment"
                   value={f}
                   checked={fulfillment === f}
-                  onChange={() => setFulfillment(f)}
+                  onChange={() => set("fulfillment", f)}
                   className="peer sr-only"
                 />
                 <span aria-hidden className={dot} />
@@ -261,27 +284,23 @@ export function CheckoutForm({
                 <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-gold" strokeWidth={2} />
                 {t("deliveryNote")}
               </p>
-              {/* مجموعة اختيار بعناصر عادية — <fieldset> بعنوان ظاهر داخل flex يُحسب خطأً في Safari */}
-              <div role="radiogroup" aria-labelledby={cityLabel} className={field}>
-                <p id={cityLabel} className={label}>
-                  {t("city")}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {CITIES.map((c, i) => (
-                    <label
-                      key={c}
-                      className="relative inline-flex min-h-11 cursor-pointer items-center rounded-full border border-input bg-card px-4 text-sm font-semibold has-checked:border-forest has-checked:bg-forest has-checked:text-ivory has-focus-visible:outline-2 has-focus-visible:outline-sage"
-                    >
-                      <input type="radio" name="city" value={c} required={i === 0} className="sr-only" />
-                      {t(`cities.${c}`)}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <LocationField inputClass={input} satelliteKey={satelliteKey} />
+              <LocationField
+                inputClass={input}
+                satelliteKey={satelliteKey}
+                defaultValue={draft.location}
+                onValue={(v) => set("location", v)}
+              />
               <label className={field}>
                 <span className={label}>{t("address")}</span>
-                <textarea name="address" maxLength={300} rows={2} className={area} placeholder={t("addressHint")} />
+                <textarea
+                  name="address"
+                  maxLength={300}
+                  rows={2}
+                  value={draft.address}
+                  onChange={(e) => set("address", e.target.value)}
+                  className={area}
+                  placeholder={t("addressHint")}
+                />
               </label>
             </>
           ) : null}
@@ -293,7 +312,7 @@ export function CheckoutForm({
             <input
               type="checkbox"
               checked={gift}
-              onChange={(e) => setGift(e.target.checked)}
+              onChange={(e) => set("gift", e.target.checked)}
               className="peer sr-only"
             />
             <span
@@ -305,12 +324,26 @@ export function CheckoutForm({
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={field}>
                 <span className={label}>{t("recipientName")}</span>
-                <input name="recipientName" maxLength={80} className={input} />
+                <input
+                  name="recipientName"
+                  maxLength={80}
+                  value={draft.recipientName}
+                  onChange={(e) => set("recipientName", e.target.value)}
+                  className={input}
+                />
               </label>
-              <label className={field}>
-                <span className={label}>{t("recipientPhone")}</span>
-                <input name="recipientPhone" inputMode="tel" dir="ltr" maxLength={20} className={`${input} text-end`} />
-              </label>
+              {/* المستلم داخل السودان دائماً: +249 ثابت (D-188) */}
+              <PhoneField
+                label={t("recipientPhone")}
+                name="recipientPhone"
+                fixed
+                country="SD"
+                value={draft.recipientPhone}
+                onValue={(v) => set("recipientPhone", v)}
+                showErrors={tried}
+                inputClass={input}
+                locale={locale}
+              />
             </div>
           ) : null}
         </Section>
@@ -321,9 +354,9 @@ export function CheckoutForm({
             tiers={wrapTiers}
             designs={cardDesigns}
             tier={wrapTier}
-            onTier={setWrapTier}
+            onTier={(v) => set("wrapTier", v)}
             card={card}
-            onCard={setCard}
+            onCard={(v) => set("card", v)}
             locale={locale}
             inputClass={input}
           />
@@ -334,7 +367,9 @@ export function CheckoutForm({
                 name="note"
                 maxLength={300}
                 rows={2}
-                autoFocus
+                autoFocus={!draft.note}
+                value={draft.note}
+                onChange={(e) => set("note", e.target.value)}
                 placeholder={t("notePlaceholder")}
                 className={area}
               />

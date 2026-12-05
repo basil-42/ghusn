@@ -231,11 +231,18 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   {o.proofs.map((p) => (
                     <li key={p.id} className="flex flex-col gap-2 rounded-xl border border-border p-3 text-sm">
                       <span className="flex flex-wrap justify-between gap-2">
+                        {/* الإشعارات الجديدة بلا رقم عملية (D-188) */}
                         <span>
-                          رقم العملية:{" "}
-                          <bdi dir="ltr" className="font-semibold">
-                            {p.reference}
-                          </bdi>
+                          {p.reference ? (
+                            <>
+                              رقم العملية:{" "}
+                              <bdi dir="ltr" className="font-semibold">
+                                {p.reference}
+                              </bdi>
+                            </>
+                          ) : (
+                            "إشعار بنكك"
+                          )}
                         </span>
                         <span className="text-muted-foreground">{formatDateTime(p.at)}</span>
                       </span>
@@ -249,7 +256,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                           {/* eslint-disable-next-line @next/next/no-img-element -- صورة خاصة من مسار بصلاحية */}
                           <img
                             src={`/admin/orders/${o.id}/proof/${p.id}`}
-                            alt={`إشعار بنكك ${p.reference}`}
+                            alt={p.reference ? `إشعار بنكك ${p.reference}` : "إشعار بنكك"}
                             className="max-h-80 rounded-lg border border-border"
                           />
                         </a>
