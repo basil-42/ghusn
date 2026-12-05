@@ -1206,6 +1206,7 @@ model CapitalContribution {
 
 // ---------- طلبات المتجر (المرحلة 2 — D-88، customer-journey) ----------
 enum OrderStatus {
+  HOLD // حجز مؤقت قبل إرفاق إشعار الدفع (D-187) — ليس طلباً بعد
   NEW
   AWAITING_PAYMENT
   PAYMENT_REVIEW

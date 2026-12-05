@@ -14,11 +14,13 @@
 ## 2. حالات الطلب (State Machine)
 
 ```
-NEW → AWAITING_PAYMENT → PAYMENT_REVIEW → CONFIRMED → PREPARING
+(المتجر) HOLD ──إرفاق الإشعار──→ PAYMENT_REVIEW → CONFIRMED → PREPARING
+NEW → AWAITING_PAYMENT → PAYMENT_REVIEW ↗
     → READY → OUT_FOR_DELIVERY → DELIVERED
 ```
 | الحالة | بالعربي | ملاحظات |
 |---|---|---|
+| `HOLD` | محاولة غير مكتملة | «متابعة للدفع» في المتجر (D-187): حجز مؤقت ساعة، ليس طلباً — لا يظهر في الطلبات ولا يرنّ. يصير «إشعار قيد المراجعة» بإرفاق الإشعار؛ غير المكتمل يُحذف بعد 30 يوماً |
 | `NEW` | جديد | يُحجز المخزون |
 | `AWAITING_PAYMENT` | بانتظار الدفع | بنكك فقط. مهلة 24 ساعة |
 | `PAYMENT_REVIEW` | إشعار قيد المراجعة | بعد رفع صورة الإشعار |

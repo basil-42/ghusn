@@ -7,6 +7,8 @@ import { CoreError } from "./errors";
  */
 
 export const ORDER_STATUSES = [
+  // حجز مؤقت مخفي (D-187): «متابعة للدفع» في إتمام الطلب — ليس طلباً بعد حتى يُرفق الإشعار
+  "HOLD",
   "NEW",
   "AWAITING_PAYMENT",
   "PAYMENT_REVIEW",
@@ -21,6 +23,8 @@ export const ORDER_STATUSES = [
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
+  // يصير طلباً بإرفاق الإشعار فقط؛ غير المكتمل يبقى حتى يُحذف بعد 30 يوماً
+  HOLD: ["PAYMENT_REVIEW"],
   NEW: ["CONFIRMED", "AWAITING_PAYMENT", "CANCELLED"],
   AWAITING_PAYMENT: ["PAYMENT_REVIEW", "CANCELLED"],
   PAYMENT_REVIEW: ["CONFIRMED", "AWAITING_PAYMENT", "CANCELLED"],
@@ -103,6 +107,18 @@ export function paymentDueAfterRejection(currentDue: Date | null, now: Date): Da
 
 export const isStockOut = (s: OrderStatus) => (STOCK_OUT_STATUSES as readonly OrderStatus[]).includes(s);
 export const isReserving = (s: OrderStatus) => (RESERVING_STATUSES as readonly OrderStatus[]).includes(s);
+
+/**
+ * الحجز المؤقت (D-187): ساعة من «متابعة للدفع» تثبّت السعر والأصناف، ولا يظهر للمحل ولا يرنّ.
+ * يحجز المخزون ما دام داخل المدة فقط؛ وغير المكتمل يُحذف بعد 30 يوماً.
+ */
+export const HOLD_MINUTES = 60;
+export const HOLD_PURGE_DAYS = 30;
+
+/** الحجز المؤقت ما زال سارياً (يحجز المخزون ويقبل الإشعار). */
+export function isActiveHold(status: OrderStatus, paymentDueAt: Date | null, now: Date): boolean {
+  return status === "HOLD" && !!paymentDueAt && paymentDueAt.getTime() > now.getTime();
+}
 
 /** المتاح للبيع أونلاين = الرصيد − المحجوز لطلبات لم يبدأ تجهيزها (لا يقل عن صفر). */
 export function availableQty(stockQty: DecimalInput, reservedQty: DecimalInput): Decimal {

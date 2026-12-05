@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   assertTransition,
+  HOLD_MINUTES,
+  isActiveHold,
   bulkTarget,
   ORDER_STATUSES,
   availableQty,
@@ -147,5 +149,24 @@ describe("bulkTarget (D-124)", () => {
           const to = bulkTarget({ status, fulfillment, payment });
           if (to) expect(() => assertTransition(status, to, { fulfillment, payment })).not.toThrow();
         }
+  });
+});
+
+describe("order hold (D-187)", () => {
+  const ctx = { fulfillment: "DELIVERY" as const, payment: "BANKAK" as const };
+  it("becomes an order only by attaching the receipt", () => {
+    expect(() => assertTransition("HOLD", "PAYMENT_REVIEW", ctx)).not.toThrow();
+    for (const to of ["NEW", "CONFIRMED", "AWAITING_PAYMENT", "CANCELLED", "PREPARING"] as const) {
+      expect(() => assertTransition("HOLD", to, ctx)).toThrow();
+    }
+  });
+  it("holds stock only within its hour and never counts as reserving by status", () => {
+    const now = new Date("2026-12-05T10:00:00Z");
+    expect(isActiveHold("HOLD", new Date("2026-12-05T10:30:00Z"), now)).toBe(true);
+    expect(isActiveHold("HOLD", new Date("2026-12-05T09:59:59Z"), now)).toBe(false);
+    expect(isActiveHold("HOLD", null, now)).toBe(false);
+    expect(isActiveHold("AWAITING_PAYMENT", new Date("2026-12-05T10:30:00Z"), now)).toBe(false);
+    expect(isReserving("HOLD")).toBe(false);
+    expect(HOLD_MINUTES).toBe(60);
   });
 });

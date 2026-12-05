@@ -186,7 +186,7 @@ export async function sendDailySummary(now = new Date()): Promise<void> {
   const start = shopDayStart(day);
   const [kpis, webOrders, open, expenses, adjustments, pendingAdj] = await Promise.all([
     salesKpis(now),
-    prisma.order.count({ where: { channel: "WEB", createdAt: { gte: start, lte: now } } }),
+    prisma.order.count({ where: { channel: "WEB", status: { not: "HOLD" }, createdAt: { gte: start, lte: now } } }),
     prisma.order.count({ where: { status: { in: [...OPEN_STATUSES] } } }),
     prisma.expense.aggregate({
       where: { voidedAt: null, spentAt: { gte: start, lte: now } },

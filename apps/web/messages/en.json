@@ -225,7 +225,11 @@
     "cardPreview": "Preview — printed at 10×15 cm",
     "cardPreviewEmpty": "Your message here",
     "bankakOnly": "Every order, delivery or pickup, is paid by Bankak before we prepare it.",
-    "ordersPaused": "Online ordering is paused for now. Message us on WhatsApp and we'll complete your order."
+    "ordersPaused": "Online ordering is paused for now. Message us on WhatsApp and we'll complete your order.",
+    "continueToPay": "Continue to payment",
+    "payNext": "You'll pay by Bankak in the next step: we hold your order and its price for one hour while you attach the receipt.",
+    "heldSummary": "Order held · {count, plural, one {# item} other {# items}}",
+    "edit": "Edit"
   },
   "errors": {
     "NAME": "Please enter your name.",
@@ -253,7 +257,8 @@
     "TRACK_NOT_FOUND": "We couldn't find an order with this number and phone. Check the details or contact us.",
     "LOCATION": "Set the delivery location: tap “Use my current location” or “Pick on the map”, or paste a location link.",
     "CARD_DESIGN_UNAVAILABLE": "That card design is no longer available. Choose another.",
-    "BOT_CHECK": "We couldn't verify you're not a bot. Wait a moment for the check to finish, then try again."
+    "BOT_CHECK": "We couldn't verify you're not a bot. Wait a moment for the check to finish, then try again.",
+    "HOLD_EXPIRED": "The one-hour hold ended before the receipt was attached. Please place the order again from your cart."
   },
   "order": {
     "title": "Order {number}",
@@ -276,7 +281,8 @@
       "READY": "Your order is ready",
       "OUT_FOR_DELIVERY": "On the way with the courier",
       "DELIVERED": "Delivered — thank you for choosing GHUSN",
-      "CANCELLED": "Order cancelled"
+      "CANCELLED": "Order cancelled",
+      "HOLD": "Incomplete"
     },
     "continue": "Continue shopping",
     "payBankak": "Paid by Bankak transfer.",
@@ -308,7 +314,8 @@
     "thanksPay": "One last step: transfer the amount with Bankak below to confirm your order.",
     "thanksNumber": "Your order number",
     "thanksLink": "Order tracking link",
-    "deliveryNote": "Once your order is ready, the courier will contact you with the delivery fee before setting out; you pay it to them on delivery."
+    "deliveryNote": "Once your order is ready, the courier will contact you with the delivery fee before setting out; you pay it to them on delivery.",
+    "confirmOrder": "Confirm order"
   },
   "occasion": {
     "empty": "No products are available for this occasion right now.",
@@ -426,5 +433,22 @@
     "contactTitle": "9. Contact",
     "contact": "For any question about your privacy: <link>message us on WhatsApp</link>.",
     "contactNoWa": "For any question about your privacy, contact us at the shop or on the phone number on the About page."
+  },
+  "pay": {
+    "title": "Pay with Bankak",
+    "held": "Held",
+    "step1": "Copy the account number",
+    "account": "Account number",
+    "step2": "Transfer the amount in the Bankak app and write the order number in the transfer note",
+    "amount": "Amount",
+    "reference": "Order number",
+    "step3": "Attach the receipt image and transaction number, then confirm your order",
+    "expiredTitle": "Your hold has ended",
+    "expiredText": "The receipt wasn't attached within an hour, so the items are back on sale. If you already transferred, message us on WhatsApp and we'll complete your order.",
+    "restart": "Start again",
+    "resumeTitle": "Complete your payment",
+    "backToCart": "Back to cart",
+    "bannerText": "You have an unfinished order · {minutes} min left",
+    "bannerCta": "Complete payment"
   }
 }

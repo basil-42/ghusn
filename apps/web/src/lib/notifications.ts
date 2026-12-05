@@ -186,6 +186,8 @@ export function notifyNewOrder(
     cityLabel: string | null;
     gift: boolean;
     bankak: boolean;
+    /** صار طلباً بإرفاق إشعار بنكك (D-187) */
+    proofAttached?: boolean;
   },
 ) {
   const parts = [
@@ -194,7 +196,7 @@ export function notifyNewOrder(
     sdg(o.totalSdg),
     o.cityLabel ? `توصيل ${o.cityLabel}` : "استلام من المحل",
     ...(o.gift ? ["هدية"] : []),
-    ...(o.bankak ? ["بانتظار دفع بنكك"] : []),
+    ...(o.proofAttached ? ["إشعار بنكك مرفق — للمراجعة"] : o.bankak ? ["بانتظار دفع بنكك"] : []),
   ];
   return notify(db, {
     type: "ORDER_NEW",

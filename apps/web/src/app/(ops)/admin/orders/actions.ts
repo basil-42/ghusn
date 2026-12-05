@@ -6,7 +6,14 @@ import { z } from "zod";
 import { requirePermission } from "@/lib/auth/session";
 import { markOrderOpened } from "@/lib/notifications";
 import { logOrderMessage, orderMessages } from "@/lib/order-messages";
-import { BULK_MAX, bulkTransition, OrderActionError, transitionOrder, type BulkResult } from "@/lib/orders";
+import {
+  BULK_MAX,
+  bulkTransition,
+  convertHold,
+  OrderActionError,
+  transitionOrder,
+  type BulkResult,
+} from "@/lib/orders";
 
 export type FormState = { error?: string; success?: string };
 
@@ -145,4 +152,29 @@ export async function bulkTransitionAction(input: {
   revalidatePath("/admin/orders", "layout");
   revalidatePath("/admin");
   return { results, messages };
+}
+
+export type ConvertState = { error?: string; success?: string; short?: string[] };
+
+/**
+ * «تحويل إلى طلب» (D-187): محاولة غير مكتملة + صورة الإشعار الذي أرسله العميل على واتساب ← طلب في
+ * «مراجعة الدفع». إن انتهى الحجز ونقص صنف يُطلب تأكيد صريح (force).
+ */
+export async function convertHoldAction(_prev: ConvertState, formData: FormData): Promise<ConvertState> {
+  const session = await requirePermission({ order: ["payment"] });
+  const id = String(formData.get("id") ?? "");
+  const reference = String(formData.get("reference") ?? "");
+  const image = formData.get("image");
+  const force = formData.get("force") === "1";
+  if (!id || !(image instanceof File) || image.size === 0) return { error: "اختاري صورة الإشعار." };
+  try {
+    const r = await convertHold(id, image, reference, session.user.id, force);
+    if (!r.ok) return { short: r.short };
+  } catch (e) {
+    if (e instanceof OrderActionError) return { error: e.message };
+    throw e;
+  }
+  revalidatePath("/admin/orders", "layout");
+  revalidatePath("/admin");
+  return { success: "صار طلباً في «مراجعة الدفع» — راجعي الإشعار ثم أكّدي." };
 }

@@ -69,7 +69,8 @@ const orderSchema = z
   .refine((o) => o.fulfillment === "PICKUP" || !!normalizeLocation(o.location), { path: ["location"] });
 
 export type OrderResult =
-  { ok: true; number: string; trackingToken: string } | { ok: false; code: string; params?: Record<string, string> };
+  | { ok: true; number: string; trackingToken: string; totalSdg: string; holdUntil: string }
+  | { ok: false; code: string; params?: Record<string, string> };
 
 // حماية من الإغراق: 5 طلبات لكل عنوان خلال 10 دقائق (خادم واحد — D-31)
 const limiter = new SlidingWindowLimiter(5, 10 * 60 * 1000);
@@ -112,7 +113,13 @@ export async function createOrderAction(input: unknown): Promise<OrderResult> {
       cardFrom: blank(data.cardFrom),
     });
     limiter.hit(ip);
-    return { ok: true, ...r };
+    return {
+      ok: true,
+      number: r.number,
+      trackingToken: r.trackingToken,
+      totalSdg: r.totalSdg,
+      holdUntil: (r.holdUntil ?? new Date()).toISOString(),
+    };
   } catch (e) {
     if (e instanceof OrderError) {
       // المبالغ في الرسائل بفاصل الآلاف (185,000)

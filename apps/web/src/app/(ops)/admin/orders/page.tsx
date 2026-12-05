@@ -35,6 +35,7 @@ const EMPTY: Record<OrderTab, string> = {
   delivery: "لا طلبات مع التوصيل الآن.",
   delivered: "لم يُسلَّم أي طلب بعد.",
   cancelled: "لا طلبات ملغاة.",
+  incomplete: "لا محاولات غير مكتملة — كل من بدأ الدفع أرفق إشعاره.",
 };
 
 /** الإجراء الجماعي لكل تبويب (D-124) — نفس الخطوة التالية في bulkTarget. */
@@ -46,13 +47,14 @@ const BULK: Partial<Record<OrderTab, BulkAction>> = {
   delivery: { to: "DELIVERED", label: "تم التسليم", done: "تم التسليم", confirm: true },
 };
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string }> }) {
   const session = await requirePermission({ order: ["read"] });
-  const { tab: t } = await searchParams;
+  const { tab: t, q = "" } = await searchParams;
   const tab = (ORDER_TABS.find((x) => x.key === t)?.key ?? "new") as OrderTab;
   // احتياط إن تأخر العامل الدوري: طلبات بنكك المنتهية مهلتها تُلغى
   await expireUnpaidOrders();
-  const [orders, counts] = await Promise.all([listOrders(tab), orderTabCounts()]);
+  const [orders, counts] = await Promise.all([listOrders(tab, 100, tab === "incomplete" ? q : ""), orderTabCounts()]);
+  const now = new Date();
   const action = roleCan(session.user.role, { order: ["update"] }) ? (BULK[tab] ?? null) : null;
   const rows: OrderRow[] = orders.map((o) => {
     const target = bulkTarget({ status: o.status, fulfillment: o.fulfillment, payment: o.paymentMethod });
@@ -71,7 +73,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         .filter(Boolean)
         .join(" · "),
       due:
-        o.status === "AWAITING_PAYMENT" && o.paymentDueAt ? `مهلة الدفع حتى ${formatDateTime(o.paymentDueAt)}` : null,
+        o.status === "AWAITING_PAYMENT" && o.paymentDueAt
+          ? `مهلة الدفع حتى ${formatDateTime(o.paymentDueAt)}`
+          : o.status === "HOLD"
+            ? o.paymentDueAt && o.paymentDueAt > now
+              ? `محجوز حتى ${formatDateTime(o.paymentDueAt)} — لم يُرفق الإشعار`
+              : "انتهى الحجز — لم يُرفق الإشعار"
+            : null,
       statusLabel: ORDER_STATUS_LABELS[o.status],
       statusVariant: statusVariant(o.status),
       totalSdg: o.totalSdg,
@@ -97,10 +105,32 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
             }`}
           >
             {x.label}
-            {counts[x.key] ? <span className="tabular-nums">({counts[x.key]})</span> : null}
+            {/* المحاولات غير المكتملة بلا عدد — لا تلفت الانتباه (D-187) */}
+            {counts[x.key] && x.key !== "incomplete" ? <span className="tabular-nums">({counts[x.key]})</span> : null}
           </Link>
         ))}
       </nav>
+      {tab === "incomplete" ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-muted-foreground">
+            عميل بدأ الدفع ولم يُرفق الإشعار. الحجز ساعة ثم تعود الأصناف للبيع، وتُحذف المحاولة بعد 30 يوماً. إن راسلكم
+            «حوّلت»: ابحثي برقمه، وافتحي المحاولة، ثم «تحويل إلى طلب» بصورة الإشعار.
+          </p>
+          <form className="flex gap-2">
+            <input type="hidden" name="tab" value="incomplete" />
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="رقم الهاتف أو رقم الطلب أو الاسم"
+              aria-label="بحث"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-card px-3"
+            />
+            <button type="submit" className="min-h-11 rounded-xl border border-border bg-card px-4 font-semibold">
+              بحث
+            </button>
+          </form>
+        </div>
+      ) : null}
       {/* دائماً في نفس المكان: نتيجة الإجراء الجماعي ورسائله تبقى بعد أن ينتقل كل الطلبات من التبويب */}
       <BulkOrderList rows={rows} action={action} empty={<EmptyState icon={ShoppingBag} title={EMPTY[tab]} />} />
     </div>
