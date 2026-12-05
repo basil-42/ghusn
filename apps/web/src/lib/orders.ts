@@ -14,7 +14,8 @@ import {
   orderTotals,
   quoteWrap,
   wrapMaterialNeeds,
-  PAYMENT_WINDOW_HOURS,
+  HOLD_MINUTES,
+  HOLD_PURGE_DAYS,
   paymentDueAfterRejection,
   RESERVING_STATUSES,
   roundMoney,
@@ -65,7 +66,8 @@ export class OrderError extends Error {
       | "IMAGE_UNREADABLE"
       | "WRAP_UNAVAILABLE"
       | "CARD_DESIGN_UNAVAILABLE"
-      | "CARD_TOO_LONG",
+      | "CARD_TOO_LONG"
+      | "HOLD_EXPIRED",
     readonly params: Record<string, string> = {},
   ) {
     super(code);
@@ -78,13 +80,15 @@ export class OrderActionError extends Error {}
 export const MAX_ORDER_LINES = 30;
 export const MAX_LINE_QTY = 20;
 const RESERVING = RESERVING_STATUSES as unknown as OrderStatus[];
+/** يحجز المخزون: الطلبات قبل التجهيز، والحجز المؤقت داخل مدته فقط (D-187). */
+const reservingSql = Prisma.sql`(o."status"::text IN (${Prisma.join(RESERVING)}) OR (o."status" = 'HOLD' AND o."paymentDueAt" > now()))`;
 
 /** المحجوز لكل متغيّر: كميات الطلبات التي لم يبدأ تجهيزها. */
 export async function reservedByVariant(db: Db, variantIds?: string[]): Promise<Map<string, Decimal>> {
   const rows = await db.$queryRaw<{ variantId: string; qty: Prisma.Decimal }[]>`
     SELECT ol."variantId", SUM(ol."qty") AS "qty"
       FROM "OrderLine" ol JOIN "Order" o ON o."id" = ol."orderId"
-     WHERE o."status"::text IN (${Prisma.join(RESERVING)})
+     WHERE ${reservingSql}
        ${variantIds ? Prisma.sql`AND ol."variantId" IN (${Prisma.join(variantIds.length ? variantIds : [""])})` : Prisma.empty}
      GROUP BY ol."variantId"`;
   return new Map(rows.map((r) => [r.variantId, dec(r.qty.toString())]));
@@ -98,7 +102,7 @@ export async function availableVariantIds(): Promise<string[]> {
       LEFT JOIN (
         SELECT ol."variantId", SUM(ol."qty") AS "qty"
           FROM "OrderLine" ol JOIN "Order" o ON o."id" = ol."orderId"
-         WHERE o."status"::text IN (${Prisma.join(RESERVING)})
+         WHERE ${reservingSql}
          GROUP BY ol."variantId"
       ) r ON r."variantId" = v."id"
      WHERE v."deletedAt" IS NULL AND v."isActive" AND v."priceSdg" IS NOT NULL
@@ -289,7 +293,31 @@ export interface CreateOrderInput {
   expectedTotalSdg: string;
 }
 
-export async function createWebOrder(input: CreateOrderInput): Promise<{ number: string; trackingToken: string }> {
+export interface HoldResult {
+  number: string;
+  trackingToken: string;
+  totalSdg: string;
+  /** نهاية الحجز المؤقت — بعدها تعود الأصناف للبيع */
+  holdUntil: Date | null;
+}
+
+const holdView = (o: {
+  number: string;
+  trackingToken: string;
+  totalSdg: Prisma.Decimal;
+  paymentDueAt: Date | null;
+}) => ({
+  number: o.number,
+  trackingToken: o.trackingToken,
+  totalSdg: dec(o.totalSdg.toString()).toFixed(0),
+  holdUntil: o.paymentDueAt,
+});
+
+/**
+ * «متابعة للدفع» في إتمام الطلب (D-187): ينشئ **حجزاً مؤقتاً** (HOLD) لساعة — السعر والأصناف محجوزة،
+ * ورقم الطلب محجوز مرجعاً لملاحظة التحويل. يصير طلباً عند إرفاق الإشعار (`submitPaymentProof`).
+ */
+export async function createWebOrder(input: CreateOrderInput): Promise<HoldResult> {
   const phone = normalizePhone(input.phone, "SD");
   if (!phone) throw new OrderError("INVALID_PHONE");
   const recipientPhone = input.recipientPhone ? normalizePhone(input.recipientPhone, "SD") : null;
@@ -297,11 +325,17 @@ export async function createWebOrder(input: CreateOrderInput): Promise<{ number:
 
   const existing = await prisma.order.findUnique({
     where: { id: input.id },
-    select: { number: true, trackingToken: true, customer: { select: { phone: true } } },
+    select: {
+      number: true,
+      trackingToken: true,
+      totalSdg: true,
+      paymentDueAt: true,
+      customer: { select: { phone: true } },
+    },
   });
   if (existing) {
     if (existing.customer.phone !== phone) throw new OrderError("CONFLICT");
-    return { number: existing.number, trackingToken: existing.trackingToken };
+    return holdView(existing);
   }
 
   checkItems(input.items);
@@ -364,9 +398,9 @@ export async function createWebOrder(input: CreateOrderInput): Promise<{ number:
   if (!(await bankakAccount())) throw new OrderError("BANKAK_UNAVAILABLE");
 
   const now = new Date();
-  // بنكك: السعر والمخزون محجوزان 24 ساعة حتى يصل الإشعار (D-12)
-  const status: OrderStatus = paymentMethod === "BANKAK" ? "AWAITING_PAYMENT" : "NEW";
-  const paymentDueAt = paymentMethod === "BANKAK" ? new Date(now.getTime() + PAYMENT_WINDOW_HOURS * 3_600_000) : null;
+  // حجز مؤقت مخفي (D-187): ساعة تثبّت السعر والأصناف حتى يُرفق الإشعار — لا يظهر للمحل ولا يرنّ
+  const status: OrderStatus = "HOLD";
+  const paymentDueAt = new Date(now.getTime() + HOLD_MINUTES * 60_000);
   try {
     const created = await prisma.$transaction(async (tx) => {
       // قفل أرصدة الأصناف بترتيب ثابت ثم حساب المحجوز: طلبان متزامنان على آخر قطعة لا ينجحان معاً
@@ -445,27 +479,15 @@ export async function createWebOrder(input: CreateOrderInput): Promise<{ number:
           history: { create: { fromStatus: null, toStatus: status, createdAt: now } },
         },
       });
-      // الإشعار في نفس المعاملة (D-109): لا طلب بلا تنبيه، ولا تنبيه لطلب لم يُحفظ
-      await notifyNewOrder(tx, {
-        id: input.id,
-        number,
-        customerName: input.customerName,
-        itemCount: totals.lines.length,
-        totalSdg: totals.totalSdg,
-        cityLabel: input.fulfillment === "DELIVERY" && input.city ? CITY_LABELS[input.city] : null,
-        gift: !!input.recipientName,
-        bankak: paymentMethod === "BANKAK",
-      });
-      return { number, trackingToken };
+      // لا تنبيه هنا: الحجز المؤقت ليس طلباً — التنبيه عند إرفاق الإشعار (D-187)
+      return { number, trackingToken, totalSdg: totals.totalSdg.toFixed(0), holdUntil: paymentDueAt };
     });
-    // إشعار الجوال بعد نجاح المعاملة (D-109)
-    kickPushDelivery();
     return created;
   } catch (e) {
     // نفس الطلب أُرسل مرتين في نفس اللحظة: الأول نجح
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const saved = await prisma.order.findUnique({ where: { id: input.id } });
-      if (saved) return { number: saved.number, trackingToken: saved.trackingToken };
+      if (saved) return holdView(saved);
     }
     throw e;
   }
@@ -482,6 +504,8 @@ export interface TransitionOptions {
   proofId?: string | null;
   /** إشعار جديد من العميل (صفحة المتابعة). */
   proof?: { imageKey: string; reference: string } | null;
+  /** «تحويل إلى طلب» من الإدارة لحجز مؤقت انتهت مدته (D-187) — بعد فحص المخزون */
+  allowExpired?: boolean;
 }
 
 /** سبب الإلغاء التلقائي — صفحة العميل تعرضه بلغته. */
@@ -513,10 +537,37 @@ export async function transitionOrder(
   opts: TransitionOptions = {},
 ): Promise<void> {
   const ctx = await transitionContext(to, to === "CONFIRMED" && !!opts.proofId);
+  const heldBefore =
+    (await prisma.order.findUnique({ where: { id: orderId }, select: { status: true } }))?.status === "HOLD";
   await prisma.$transaction(async (tx) => {
     await applyTransition(tx, orderId, to, actorId, opts, ctx);
-    // إشعار بنكك من العميل ← تنبيه عاجل لمن تراجع الدفع (D-109)
-    if (to === "PAYMENT_REVIEW" && opts.proof) {
+    // حجز مؤقت صار طلباً (D-187) ← تنبيه «طلب جديد» واحد (الإشعار مرفق) بدل تنبيه الإشعار
+    if (to === "PAYMENT_REVIEW" && opts.proof && heldBefore) {
+      const o = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          id: true,
+          number: true,
+          customerName: true,
+          totalSdg: true,
+          fulfillment: true,
+          city: true,
+          recipientName: true,
+          _count: { select: { lines: true } },
+        },
+      });
+      await notifyNewOrder(tx, {
+        id: o.id,
+        number: o.number,
+        customerName: o.customerName,
+        itemCount: o._count.lines,
+        totalSdg: o.totalSdg,
+        cityLabel: o.fulfillment === "DELIVERY" && o.city ? CITY_LABELS[o.city] : null,
+        gift: !!o.recipientName,
+        bankak: true,
+        proofAttached: true,
+      });
+    } else if (to === "PAYMENT_REVIEW" && opts.proof) {
       const [order, proof] = await Promise.all([
         tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { id: true, number: true, totalSdg: true } }),
         tx.paymentProof.findFirstOrThrow({ where: { orderId }, orderBy: { createdAt: "desc" }, select: { id: true } }),
@@ -671,7 +722,11 @@ async function applyTransition(
   if (to === "PAYMENT_REVIEW") {
     // إشعار العميل: داخل المهلة فقط؛ بعدها يُلغى الطلب ويُفك الحجز
     if (!opts.proof) throw new OrderActionError("الإشعار يرفعه العميل من صفحة المتابعة.");
-    if (order.paymentDueAt && order.paymentDueAt <= now) throw new OrderError("PAYMENT_CLOSED");
+    if (order.paymentDueAt && order.paymentDueAt <= now && !opts.allowExpired) {
+      throw new OrderError(from === "HOLD" ? "HOLD_EXPIRED" : "PAYMENT_CLOSED");
+    }
+    // الحجز المؤقت صار طلباً (D-187): مهلة رفع إشعار جديد إن رُفض هذا تبدأ من الآن
+    if (from === "HOLD") data.paymentDueAt = paymentDueAfterRejection(null, now);
     await tx.paymentProof.create({
       data: { orderId: order.id, imageKey: opts.proof.imageKey, reference: opts.proof.reference, createdAt: now },
     });
@@ -867,10 +922,12 @@ export async function submitPaymentProof(token: string, file: File, reference: s
     where: { trackingToken: token },
     select: { id: true, status: true, paymentMethod: true, paymentDueAt: true },
   });
-  if (!order || order.paymentMethod !== "BANKAK" || order.status !== "AWAITING_PAYMENT") {
+  if (!order || order.paymentMethod !== "BANKAK" || (order.status !== "AWAITING_PAYMENT" && order.status !== "HOLD")) {
     throw new OrderError("PAYMENT_CLOSED");
   }
   if (order.paymentDueAt && order.paymentDueAt <= new Date()) {
+    // الحجز المؤقت المنتهي يبقى مخفياً (D-187)؛ طلب بنكك القديم يُلغى
+    if (order.status === "HOLD") throw new OrderError("HOLD_EXPIRED");
     await expireUnpaidOrders();
     throw new OrderError("PAYMENT_CLOSED");
   }
@@ -890,6 +947,70 @@ export async function submitPaymentProof(token: string, file: File, reference: s
     if (e instanceof OrderActionError) throw new OrderError("PAYMENT_CLOSED");
     throw e;
   }
+}
+
+/**
+ * «تحويل إلى طلب» من الإدارة (D-187): عميل حوّل وأرسل الإشعار على واتساب بعد انتهاء الحجز المؤقت.
+ * الموظفة ترفع صورة الإشعار؛ إن انتهى الحجز يُفحص المتاح أولاً، والنقص يحتاج تأكيداً صريحاً.
+ */
+export async function convertHold(
+  orderId: string,
+  file: File,
+  reference: string,
+  actorId: string,
+  force = false,
+): Promise<{ ok: true } | { ok: false; short: string[] }> {
+  const ref = reference.trim();
+  if (ref.length < 3 || ref.length > 60) throw new OrderActionError("اكتبي رقم العملية من الإشعار (3 أحرف على الأقل).");
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: {
+      status: true,
+      paymentDueAt: true,
+      lines: { select: { variantId: true, qty: true, label: true } },
+    },
+  });
+  if (!order || order.status !== "HOLD") throw new OrderActionError("لم يعد محاولة غير مكتملة — حدّثي الصفحة.");
+  const expired = !order.paymentDueAt || order.paymentDueAt <= new Date();
+  if (expired && !force) {
+    const avail = await availableQtyByVariant(order.lines.map((l) => l.variantId));
+    const short = order.lines
+      .filter((l) => (avail.get(l.variantId) ?? dec(0)).lt(l.qty.toString()))
+      .map((l) => l.label);
+    if (short.length) return { ok: false, short };
+  }
+  let imageKey: string;
+  try {
+    imageKey = await savePrivateImage(file, "payments");
+  } catch (e) {
+    if (e instanceof PrivateImageError) {
+      throw new OrderActionError(e.code === "TOO_LARGE" ? "الصورة أكبر من المسموح." : "تعذّرت قراءة الصورة.");
+    }
+    throw e;
+  }
+  await transitionOrder(orderId, "PAYMENT_REVIEW", actorId, {
+    proof: { imageKey, reference: ref },
+    allowExpired: true,
+  });
+  return { ok: true };
+}
+
+/** حذف المحاولات غير المكتملة الأقدم من 30 يوماً (D-187) — مع أسطرها وسجلها. */
+export async function purgeOldHolds(now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - HOLD_PURGE_DAYS * 86_400_000);
+  const old = await prisma.order.findMany({
+    where: { status: "HOLD", createdAt: { lt: cutoff } },
+    select: { id: true },
+    take: 500,
+  });
+  if (!old.length) return 0;
+  const ids = old.map((o) => o.id);
+  await prisma.$transaction([
+    prisma.orderLine.deleteMany({ where: { orderId: { in: ids } } }),
+    prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids } } }),
+    prisma.order.deleteMany({ where: { id: { in: ids }, status: "HOLD" } }),
+  ]);
+  return ids.length;
 }
 
 /**
@@ -937,6 +1058,7 @@ export async function findOrderToken(numberInput: string, phoneInput: string): P
 }
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  HOLD: "محاولة غير مكتملة",
   NEW: "جديد",
   AWAITING_PAYMENT: "بانتظار الدفع",
   PAYMENT_REVIEW: "إشعار قيد المراجعة",
@@ -968,6 +1090,8 @@ export const ORDER_TABS = [
   { key: "delivery", label: "مع التوصيل", statuses: ["OUT_FOR_DELIVERY"] },
   { key: "delivered", label: "مسلّمة", statuses: ["DELIVERED"] },
   { key: "cancelled", label: "ملغاة", statuses: ["CANCELLED"] },
+  // بلا رنين ولا رقم في «يحتاج إجراء» — للبحث عند الحاجة (D-187)
+  { key: "incomplete", label: "محاولات غير مكتملة", statuses: ["HOLD"] },
 ] as const satisfies readonly { key: string; label: string; statuses: readonly OrderStatus[] }[];
 export type OrderTab = (typeof ORDER_TABS)[number]["key"];
 
@@ -986,11 +1110,23 @@ export async function countNewOrders(): Promise<{ new: number; paymentReview: nu
   return { new: n, paymentReview: review };
 }
 
-export async function listOrders(tab: OrderTab, take = 100) {
+export async function listOrders(tab: OrderTab, take = 100, q = "") {
   const statuses = ORDER_TABS.find((t) => t.key === tab)?.statuses ?? [];
+  // البحث في «محاولات غير مكتملة» برقم الهاتف أو المرجع (D-187)
+  const term = q.trim();
+  const digits = term.replace(/\D/g, "");
+  const search: Prisma.OrderWhereInput | null = term
+    ? {
+        OR: [
+          { number: { contains: term.toUpperCase() } },
+          ...(digits.length >= 4 ? [{ customer: { phone: { contains: digits.slice(-9) } } }] : []),
+          { customerName: { contains: term, mode: "insensitive" as const } },
+        ],
+      }
+    : null;
   const rows = await prisma.order.findMany({
-    where: { status: { in: [...statuses] } },
-    orderBy: { createdAt: tab === "delivered" || tab === "cancelled" ? "desc" : "asc" },
+    where: { status: { in: [...statuses] }, ...(search ?? {}) },
+    orderBy: { createdAt: tab === "delivered" || tab === "cancelled" || tab === "incomplete" ? "desc" : "asc" },
     take,
     include: { customer: { select: { phone: true } }, _count: { select: { lines: true } } },
   });

@@ -4,6 +4,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Analytics } from "@/components/store/analytics";
+import { HoldBanner } from "@/components/store/hold-banner";
 import { StoreFooter } from "@/components/store/footer";
 import { CheckoutAware } from "@/components/store/checkout-aware";
 import { CheckoutFooter, CheckoutHeader } from "@/components/store/checkout-chrome";
@@ -62,6 +63,7 @@ export default async function StoreLayout({
           <NavProgress />
         </Suspense>
         <NextIntlClientProvider>
+          <HoldBanner locale={locale} />
           <CheckoutAware checkout={<CheckoutHeader />}>
             <StoreHeader />
           </CheckoutAware>

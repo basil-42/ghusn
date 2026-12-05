@@ -5,14 +5,15 @@ import { Check, ChevronDown, Info, Plus } from "lucide-react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useRef, useState, useTransition, type ReactNode } from "react";
-import { clearCart, useCart, useHydrated } from "@/components/store/cart-store";
+import { useCart, useHydrated } from "@/components/store/cart-store";
 import { track } from "@/components/store/analytics";
 import { Price } from "@/components/store/price";
 import { Turnstile, type TurnstileHandle } from "@/components/store/turnstile";
 import { useQuote, type Quote } from "@/components/store/use-quote";
-import { Link, useRouter } from "@/i18n/navigation";
+import { Link } from "@/i18n/navigation";
 import type { StoreCardDesign, StoreWrapTier } from "@/lib/wrapping";
 import { createOrderAction } from "../store-actions";
+import { PayStep, clearHold, saveHold, type StoredHold } from "../o/[token]/pay-step";
 import { LocationField } from "./location-field";
 import { WrapCard, type CardState, type Tier } from "./wrap-card";
 
@@ -40,8 +41,11 @@ export function CheckoutForm({
   cardDesigns,
   satelliteKey,
   turnstileKey,
+  account,
 }: {
   bankakEnabled: boolean;
+  /** حساب بنكك لخطوة الدفع في نفس الصفحة (D-187) — معلومات عامة يراها العميل على أي حال */
+  account: { name: string; number: string; note: string } | null;
   /** مفتاح Turnstile العام (D-186)، أو null إن لم يُفعَّل */
   turnstileKey: string | null;
   wrapTiers: StoreWrapTier[];
@@ -54,7 +58,6 @@ export function CheckoutForm({
   const te = useTranslations("errors");
   const tc = useTranslations("cart");
   const locale = useLocale();
-  const router = useRouter();
   const items = useCart();
   const hydrated = useHydrated();
   const [wrapTier, setWrapTier] = useState<Tier | null>(null);
@@ -64,7 +67,9 @@ export function CheckoutForm({
   const [card, setCard] = useState<CardState>({ on: false, designId: null, message: "", from: "" });
   const { quote, loading } = useQuote(items, wrapTier);
   // معرّف ثابت لهذه المحاولة: الإرسال مرتين (شبكة ضعيفة) لا ينشئ طلبين
-  const [orderId] = useState(() => createId());
+  const [orderId, setOrderId] = useState(() => createId());
+  // بعد «متابعة للدفع»: حجز مؤقت ساعة، وخطوة الدفع في نفس الصفحة (D-187)
+  const [hold, setHold] = useState<StoredHold | null>(null);
   // كل الطلبات ببنكك مسبقاً، توصيلاً أو استلاماً (D-185) — بلا رقم بنكك في الضبط لا يُقبل طلب
   const [fulfillment, setFulfillment] = useState<"DELIVERY" | "PICKUP">("DELIVERY");
   const fulfillments = ["DELIVERY", "PICKUP"] as const;
@@ -75,6 +80,36 @@ export function CheckoutForm({
   const [pending, start] = useTransition();
 
   if (!hydrated) return <p className="text-muted-foreground">{tc("loading")}</p>;
+  if (hold) {
+    const restart = () => {
+      // تعديل البيانات أو انتهاء الحجز: محاولة جديدة بمعرّف جديد — القديمة تنتهي وحدها
+      clearHold();
+      setHold(null);
+      setOrderId(createId());
+      turnstile.current?.reset();
+    };
+    return (
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+        <div className="flex items-center justify-between gap-3 rounded-[14px] border border-line bg-card px-4 py-3 text-sm">
+          <span className="flex min-w-0 items-center gap-2">
+            <Check aria-hidden className="size-4 shrink-0 text-sage" />
+            <span className="truncate">
+              {t("heldSummary", { count: items.reduce((n, i) => n + i.qty, 0) })} ·{" "}
+              <Price value={hold.totalSdg} locale={locale} className="font-bold" />
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={restart}
+            className="shrink-0 font-semibold text-warning underline-offset-4 hover:underline"
+          >
+            {t("edit")}
+          </button>
+        </div>
+        <PayStep hold={hold} account={account} onExpired={restart} />
+      </div>
+    );
+  }
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-start gap-4 rounded-2xl border border-line bg-card p-6">
@@ -115,9 +150,16 @@ export function CheckoutForm({
           turnstileToken: botToken,
         });
         if (r.ok) {
-          track("order_placed", { payment: effectivePayment, fulfillment, items: items.length });
-          clearCart();
-          router.push(`/o/${r.trackingToken}?new=1`);
+          track("checkout_hold", { fulfillment, items: items.length });
+          const h: StoredHold = {
+            token: r.trackingToken,
+            number: r.number,
+            totalSdg: r.totalSdg,
+            holdUntil: r.holdUntil,
+          };
+          saveHold(h);
+          setHold(h);
+          window.scrollTo({ top: 0, behavior: "smooth" });
           return;
         }
         const known = te.has(r.code) ? r.code : "INVALID";
@@ -143,7 +185,7 @@ export function CheckoutForm({
       disabled={!canSubmit}
       className="flex h-[50px] w-full items-center justify-center rounded-xl bg-primary text-base font-bold text-primary-foreground disabled:opacity-50"
     >
-      {pending ? t("placing") : t("place")}
+      {pending ? t("placing") : t("continueToPay")}
     </button>
   );
   const summary = <SummaryBody quote={quote} fulfillment={fulfillment} />;
@@ -312,8 +354,7 @@ export function CheckoutForm({
           {bankakEnabled ? (
             <div className="flex flex-col gap-1 rounded-xl border border-forest bg-ivory/60 p-3.5">
               <b className="text-sm">{t("bankak")}</b>
-              <span className={`${hint} leading-relaxed`}>{t("bankakHint")}</span>
-              <span className={`${hint} leading-relaxed`}>{t("bankakOnly")}</span>
+              <span className={`${hint} leading-relaxed`}>{t("payNext")}</span>
             </div>
           ) : (
             <p role="alert" className="rounded-xl bg-gold/10 p-3.5 text-sm font-semibold text-warning">

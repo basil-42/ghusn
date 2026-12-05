@@ -228,7 +228,8 @@ export type ChannelsReport = Awaited<ReturnType<typeof channelsReport>>;
  */
 export async function ordersReport(range: Range, now = new Date()) {
   const orders = await prisma.order.findMany({
-    where: { createdAt: { gte: range.start, lt: range.end } },
+    // المحاولات غير المكتملة ليست طلبات (D-187)
+    where: { createdAt: { gte: range.start, lt: range.end }, status: { not: "HOLD" } },
     select: {
       id: true,
       status: true,
@@ -264,7 +265,7 @@ export async function ordersReport(range: Range, now = new Date()) {
 
   const late = (
     await prisma.order.findMany({
-      where: { status: { notIn: ["DELIVERED", "CANCELLED"] } },
+      where: { status: { notIn: ["DELIVERED", "CANCELLED", "HOLD"] } },
       orderBy: { createdAt: "asc" },
       select: { id: true, number: true, status: true, customerName: true, createdAt: true, totalSdg: true },
     })

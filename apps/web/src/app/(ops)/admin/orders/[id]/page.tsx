@@ -9,6 +9,7 @@ import { formatAmount, formatDateTime } from "@/lib/format";
 import { CITY_LABELS, ORDER_STATUS_LABELS, getOrderForStaff, statusVariant } from "@/lib/orders";
 import { OrderActions } from "../order-actions";
 import { orderMessages } from "@/lib/order-messages";
+import { ConvertHoldForm } from "../convert-hold-form";
 import { CourierCopy } from "./courier-copy";
 import { MarkOrderOpened } from "./mark-opened";
 import { OrderMessages } from "./order-messages";
@@ -324,12 +325,21 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               unavailable={messages.unavailable}
             />
           ) : null}
-          {o.status !== "DELIVERED" && o.status !== "CANCELLED" && roleCan(role, { order: ["update"] }) ? (
+          {o.status === "HOLD" ? (
+            <div className="flex flex-col gap-3">
+              <h2 className="font-semibold">محاولة غير مكتملة</h2>
+              {canSeeProofs ? (
+                <ConvertHoldForm id={o.id} expired={!o.paymentDueAt || o.paymentDueAt <= new Date()} />
+              ) : (
+                <p className="text-sm text-muted-foreground">لم يُرفق العميل الإشعار بعد.</p>
+              )}
+            </div>
+          ) : o.status !== "DELIVERED" && o.status !== "CANCELLED" && roleCan(role, { order: ["update"] }) ? (
             <div className="flex flex-col gap-3">
               <h2 className="font-semibold">الخطوة التالية</h2>
               <OrderActions
                 id={o.id}
-                status={o.status}
+                status={o.status as Exclude<typeof o.status, "HOLD">}
                 fulfillment={o.fulfillment}
                 canCancel={roleCan(role, { order: ["cancel"] })}
                 canReviewPayment={canSeeProofs}

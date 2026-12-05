@@ -1,5 +1,5 @@
 import { PgBoss } from "pg-boss";
-import { expireUnpaidOrders } from "./orders";
+import { expireUnpaidOrders, purgeOldHolds } from "./orders";
 import {
   cleanupNotifications,
   runBankakReminders,
@@ -64,7 +64,8 @@ async function start(): Promise<PgBoss | null> {
     [NOTIFY_MINUTE, "* * * * *", async () => (await runEscalations()) + (await runBankakReminders())],
     [NOTIFY_HOURLY, "7 * * * *", async () => (await runLowStockAlerts()) + (await runExpiringBatchAlerts())],
     [DAILY_SUMMARY, "0 22 * * *", () => sendDailySummary()],
-    [CLEANUP, "20 4 * * *", () => cleanupNotifications()],
+    // + حذف المحاولات غير المكتملة الأقدم من 30 يوماً (D-187)
+    [CLEANUP, "20 4 * * *", async () => (await cleanupNotifications()) + (await purgeOldHolds())],
     [COUNT_REMINDER, "0 10 * * 6", () => runCountReminders()],
   ];
   for (const [name, cron, run] of scheduled) {

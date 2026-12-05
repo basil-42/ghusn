@@ -10,15 +10,26 @@ const input = "min-h-12 w-full rounded-xl border border-input bg-card px-3";
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /** رفع إشعار بنكك (D-90): صورة + رقم العملية. الخادم يتحقق من المهلة والحالة. */
-export function PaymentProofForm({ token }: { token: string }) {
+export function PaymentProofForm({
+  token,
+  confirm = false,
+  onDone,
+}: {
+  token: string;
+  /** خطوة الدفع في إتمام الطلب (D-187): الزر «تأكيد الطلب»، وبعد النجاح onDone بدل التحديث */
+  confirm?: boolean;
+  onDone?: () => void;
+}) {
   const t = useTranslations("order");
   const te = useTranslations("errors");
   const router = useRouter();
   const [state, action, pending] = useActionState<ProofResult | null, FormData>(submitProofAction, null);
 
   useEffect(() => {
-    if (state?.ok) router.refresh();
-  }, [state, router]);
+    if (!state?.ok) return;
+    if (onDone) onDone();
+    else router.refresh();
+  }, [state, router, onDone]);
 
   const error = state && !state.ok ? (te.has(state.code) ? state.code : "INVALID") : null;
 
@@ -61,7 +72,7 @@ export function PaymentProofForm({ token }: { token: string }) {
         disabled={pending}
         className="flex min-h-12 items-center justify-center rounded-xl bg-primary font-semibold text-primary-foreground disabled:opacity-50"
       >
-        {pending ? t("sending") : t("sendProof")}
+        {pending ? t("sending") : confirm ? t("confirmOrder") : t("sendProof")}
       </button>
     </form>
   );

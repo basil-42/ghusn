@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/format";
 import { expireUnpaidOrders, getOrderByToken } from "@/lib/orders";
 import { bankakAccount, getReceiptSettings } from "@/lib/settings";
 import { localePath, siteUrl, whatsappLink } from "@/lib/site";
+import { PayStep } from "./pay-step";
 import { PaymentProofForm } from "./payment-proof-form";
 import { ThankYou } from "./thank-you";
 import { CopyButton } from "@/components/store/copy-button";
@@ -38,6 +39,35 @@ export default async function OrderStatusPage({ params, searchParams }: Props) {
   if (o.status === "AWAITING_PAYMENT" && o.paymentDueAt && o.paymentDueAt <= new Date()) {
     await expireUnpaidOrders();
     o = (await getOrderByToken(token, locale)) ?? o;
+  }
+  // حجز مؤقت لم يكتمل (D-187): الرابط يعيد العميل لخطوة الدفع — ليس طلباً بعد
+  if (o.status === "HOLD") {
+    const tp = await getTranslations("pay");
+    const active = !!o.paymentDueAt && o.paymentDueAt > new Date();
+    return (
+      <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 py-10">
+        <h1 className="font-display text-3xl font-bold">{tp("resumeTitle")}</h1>
+        {active && o.paymentDueAt ? (
+          <PayStep
+            hold={{
+              token,
+              number: o.number,
+              totalSdg: o.totalSdg,
+              holdUntil: o.paymentDueAt.toISOString(),
+            }}
+            account={await bankakAccount()}
+          />
+        ) : (
+          <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+            <p className="font-semibold">{tp("expiredTitle")}</p>
+            <p className="text-sm text-muted-foreground">{tp("expiredText")}</p>
+            <Link href="/cart" className="font-semibold text-forest underline underline-offset-4">
+              {tp("backToCart")}
+            </Link>
+          </section>
+        )}
+      </div>
+    );
   }
   const account = o.status === "AWAITING_PAYMENT" ? await bankakAccount() : null;
   const t = await getTranslations("order");

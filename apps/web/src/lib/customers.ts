@@ -78,6 +78,8 @@ async function loadRows(): Promise<RawRow[]> {
       least(s.first_at, o.first_at) AS first_at, greatest(s.last_at, o.last_at) AS last_at
     FROM "Customer" c
     LEFT JOIN s ON s.id = c.id LEFT JOIN r ON r.id = c.id LEFT JOIN o ON o.id = c.id
+    -- عميل لم يبدأ إلا محاولة غير مكتملة لا يظهر في القائمة (D-187)
+    WHERE s.id IS NOT NULL OR EXISTS (SELECT 1 FROM "Order" x WHERE x."customerId" = c.id AND x.status <> 'HOLD')
   `;
 }
 
@@ -234,7 +236,8 @@ export async function customerProfile(id: string) {
       },
     }),
     prisma.order.findMany({
-      where: { customerId: id },
+      // المحاولات غير المكتملة ليست مشتريات ولا طلبات (D-187)
+      where: { customerId: id, status: { not: "HOLD" } },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
