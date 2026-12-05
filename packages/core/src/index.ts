@@ -37,3 +37,4 @@ export * from "./options";
 export * from "./report-period";
 export * from "./store-report";
 export * from "./stock-report";
+export * from "./phone-search";

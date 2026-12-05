@@ -54,8 +54,10 @@ describe("composePhone (D-188)", () => {
     ["SD", "٠٩١٢٣٤٥٦٧٨", "+249912345678"],
     ["SD", "249912345678", "+249912345678"],
     ["QA", "55000000", "+97455000000"],
-    ["SD", "+974 5500 0000", "+97455000000"],
-    ["SD", "00974 5500 0000", "+97455000000"],
+    ["QA", "+974 5500 0000", "+97455000000"],
+    ["QA", "00974 5500 0000", "+97455000000"],
+    ["SD", "+249 91 234 5678", "+249912345678"],
+    ["GB", "+44 7911 123456", "+447911123456"],
     ["EG", "01001234567", "+201001234567"],
   ] as const)("%s %s → %s", (country, input, expected) => {
     expect(composePhone(country, input)).toBe(expected);
@@ -66,6 +68,10 @@ describe("composePhone (D-188)", () => {
     ["SD", "09123"],
     ["QA", "0912345678"],
     ["SD", "abc"],
+    // مفتاح دولة غير المختارة يُرفض (D-191)
+    ["SD", "+974 5500 0000"],
+    ["SD", "00974 5500 0000"],
+    ["QA", "+249912345678"],
   ] as const)("%s %s → null", (country, input) => {
     expect(composePhone(country, input)).toBeNull();
   });
@@ -86,6 +92,9 @@ describe("phoneProblem (D-188)", () => {
     ["QA", "5500", "SHORT"],
     ["SD", "+9745500", "SHORT"],
     ["SD", "09123456789999", "INVALID"],
+    ["SD", "+974 5500 0000", "COUNTRY"],
+    ["QA", "00249912345678", "COUNTRY"],
+    ["QA", "+974 5500 0000", null],
   ] as const)("%s %s → %s", (country, input, expected) => {
     expect(phoneProblem(country, input)).toBe(expected);
   });

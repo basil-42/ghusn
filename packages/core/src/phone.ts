@@ -54,24 +54,33 @@ export function isPhoneCountry(code: string): code is CountryCode {
 
 /**
  * يركّب رقماً كاملاً (E.164) من الدولة المختارة والرقم كما كتبه العميل (D-188):
- * الصفر في أوله مقبول (0912… = 912…)، ومن كتب المفتاح داخل الخانة (+974… أو 00974… أو 249912…) يُفهم أيضاً.
- * null إن كان الرقم ناقصاً أو غير صالح لتلك الدولة.
+ * الصفر في أوله مقبول (0912… = 912…)، والمفتاح داخل الخانة (+249… أو 00249… أو 249…) مقبول فقط إن طابق
+ * الدولة المختارة (D-191). null إن كان الرقم ناقصاً، أو غير صالح لتلك الدولة، أو بمفتاح دولة أخرى.
  */
 export function composePhone(country: CountryCode, input: string): string | null {
   const raw = toLatinDigits(input).trim();
   if (!raw) return null;
-  if (/^(\+|00)/.test(raw)) return normalizePhone(raw);
   const dial = getCountryCallingCode(country);
+  if (/^(\+|00)/.test(raw)) {
+    // المفتاح داخل الخانة مقبول فقط إن طابق الدولة المختارة (D-191)
+    const e164 = normalizePhone(raw);
+    return e164 && parsePhoneNumberFromString(e164)?.countryCallingCode === dial ? e164 : null;
+  }
   const digits = raw.replace(/\D/g, "").replace(/^0+/, "");
   if (!digits) return null;
   return normalizePhone(`+${dial}${digits}`) ?? (digits.startsWith(dial) ? normalizePhone(`+${digits}`) : null);
 }
 
-/** سبب رفض الرقم لعرض رسالة قصيرة أثناء الكتابة: ناقص، أو غير صحيح. null إن كان سليماً أو فارغاً. */
-export function phoneProblem(country: CountryCode, input: string): "SHORT" | "INVALID" | null {
+/** سبب رفض الرقم لرسالة قصيرة: ناقص، أو غير صحيح، أو من دولة غير المختارة. null إن كان سليماً أو فارغاً. */
+export function phoneProblem(country: CountryCode, input: string): "SHORT" | "INVALID" | "COUNTRY" | null {
   const raw = toLatinDigits(input).trim();
   if (!raw || composePhone(country, raw)) return null;
   const intl = /^(\+|00)/.test(raw);
+  // رقم صالح لكن بمفتاح دولة غير المختارة: يختار العميل الدولة من القائمة (D-191)
+  if (intl) {
+    const other = parsePhoneNumberFromString(raw.replace(/^00/, "+"));
+    if (other?.isValid() && other.countryCallingCode !== getCountryCallingCode(country)) return "COUNTRY";
+  }
   const digits = raw.replace(/\D/g, "").replace(intl ? /^00/ : /^0+/, "");
   const length = intl ? validatePhoneNumberLength(`+${digits}`) : validatePhoneNumberLength(digits, country);
   return length === "TOO_SHORT" ? "SHORT" : "INVALID";
