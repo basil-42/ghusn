@@ -1262,7 +1262,12 @@ export async function getOrderByToken(token: string, locale: string) {
       },
       paymentProofs: { orderBy: { createdAt: "desc" }, take: 1 },
       wrapStyle: { select: { nameAr: true, nameEn: true } },
-      history: { orderBy: { createdAt: "asc" }, select: { id: true, toStatus: true, createdAt: true } },
+      // الحجز المؤقت مرحلة داخلية (D-187) — لا تظهر في سجل العميل
+      history: {
+        where: { toStatus: { not: "HOLD" } },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, toStatus: true, createdAt: true },
+      },
     },
   });
   if (!o) return null;
