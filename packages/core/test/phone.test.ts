@@ -81,6 +81,9 @@ describe("composePhone (D-188)", () => {
     expect(all.find((c) => c.code === "SD")?.dial).toBe("249");
     for (const c of PHONE_COUNTRIES_FIRST) expect(isPhoneCountry(c)).toBe(true);
     expect(isPhoneCountry("XX")).toBe(false);
+    // محذوفة من القائمة والبحث (D-192)
+    expect(all.some((c) => c.code === "IL")).toBe(false);
+    expect(isPhoneCountry("IL")).toBe(false);
   });
 });
 

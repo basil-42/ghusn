@@ -44,12 +44,17 @@ export function formatPhone(phoneE164: string): string {
 export const PHONE_COUNTRIES_FIRST: readonly CountryCode[] = ["SD", "QA", "SA", "AE", "OM", "KW", "BH", "EG"];
 
 /** كل الدول بمفتاحها (‎249، ‎974…) — للقائمة «أخرى». */
+/** دول لا تظهر في قائمة مفتاح الدولة ولا في بحثها (D-192، قرار باسل). */
+const EXCLUDED_PHONE_COUNTRIES: ReadonlySet<string> = new Set(["IL"]);
+
 export function phoneCountries(): { code: CountryCode; dial: string }[] {
-  return getCountries().map((code) => ({ code, dial: getCountryCallingCode(code) }));
+  return getCountries()
+    .filter((code) => !EXCLUDED_PHONE_COUNTRIES.has(code))
+    .map((code) => ({ code, dial: getCountryCallingCode(code) }));
 }
 
 export function isPhoneCountry(code: string): code is CountryCode {
-  return (getCountries() as string[]).includes(code);
+  return !EXCLUDED_PHONE_COUNTRIES.has(code) && (getCountries() as string[]).includes(code);
 }
 
 /**
