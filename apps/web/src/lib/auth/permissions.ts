@@ -1,5 +1,7 @@
+import { permissionsAllow } from "@ghusn/core";
 import { createAccessControl } from "better-auth/plugins/access";
 import { defaultStatements } from "better-auth/plugins/admin/access";
+import { getRoleDef } from "./role-store";
 
 /**
  * الصلاحيات التفصيلية (D-62). كل شاشة وعملية تفحص «صلاحية» وليس اسم الدور،
@@ -113,22 +115,26 @@ export const roles = {
 };
 
 export type RoleName = keyof typeof roles;
-export const ROLE_NAMES = Object.keys(roles) as RoleName[];
-
-export const ROLE_LABELS: Record<RoleName, string> = {
-  OWNER: "المالك",
-  MANAGER: "مديرة",
-  STAFF: "موظفة",
-};
 
 export type Permissions = { [K in keyof typeof statements]?: (typeof statements)[K][number][] };
 
-export function isRoleName(value: unknown): value is RoleName {
-  return typeof value === "string" && value in roles;
+/** اسم دور المالك في الواجهة. الأدوار الأخرى يسمّيها المالك (D-194). */
+export const OWNER_LABEL = "المالك";
+
+/**
+ * هل يملك صاحب مفتاح الوصول هذه الصلاحيات؟ (فحص محلي بلا قاعدة بيانات)
+ * المفتاح «OWNER» أو معرّف دور مخصّص (D-194) — كما في session.user.role بعد getSession.
+ * MANAGER/STAFF القديمان لم يعودا مفاتيح: صلاحيات غير المالك من دوره المخصّص فقط.
+ */
+export function roleCan(role: unknown, permissions: Permissions): boolean {
+  if (role === "OWNER") return roles.OWNER.authorize(permissions).success;
+  if (typeof role !== "string") return false;
+  const def = getRoleDef(role);
+  return def ? permissionsAllow(def.permissions, permissions) : false;
 }
 
-/** هل يملك الدور هذه الصلاحيات؟ (فحص محلي بلا قاعدة بيانات) */
-export function roleCan(role: unknown, permissions: Permissions): boolean {
-  if (!isRoleName(role)) return false;
-  return roles[role].authorize(permissions).success;
+/** اسم الدور للعرض. */
+export function roleLabel(role: unknown): string {
+  if (role === "OWNER") return OWNER_LABEL;
+  return (typeof role === "string" && getRoleDef(role)?.name) || "بلا دور";
 }

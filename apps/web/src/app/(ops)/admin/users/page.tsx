@@ -1,6 +1,8 @@
 import { prisma } from "@ghusn/db";
 import { Button } from "@/components/ui/button";
-import { ROLE_LABELS, ROLE_NAMES } from "@/lib/auth/permissions";
+import Link from "next/link";
+import { OWNER_LABEL } from "@/lib/auth/permissions";
+import { listRoles } from "@/lib/staff-roles";
 import { requirePermission } from "@/lib/auth/session";
 import { setBanned, setRole } from "./actions";
 import { CreateUserForm, ResetPasswordForm } from "./forms";
@@ -8,21 +10,37 @@ import { PageHeader } from "@/components/admin/page-header";
 
 export default async function UsersPage() {
   const session = await requirePermission({ user: ["list"] });
-  const users = await prisma.user.findMany({
-    orderBy: [{ banned: "asc" }, { createdAt: "asc" }],
-    select: { id: true, name: true, phoneNumber: true, role: true, banned: true },
-  });
+  const [users, roles] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: [{ banned: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, phoneNumber: true, role: true, staffRoleId: true, banned: true },
+    }),
+    listRoles(),
+  ]);
+  // الأدوار المخصّصة (D-194): «OWNER» أو معرّف الدور
+  const options = [
+    { value: "OWNER", label: OWNER_LABEL, description: "كل الصلاحيات" },
+    ...roles.map((r) => ({ value: r.id, label: r.name, description: r.description ?? "" })),
+  ];
+  const keyOf = (u: { role: string; staffRoleId: string | null }) =>
+    u.role === "OWNER" ? "OWNER" : (u.staffRoleId ?? "");
+  const labelOf = (key: string) => options.find((o) => o.value === key)?.label ?? "بلا دور";
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
         title="المستخدمون"
         description="حسابات الفريق: الدخول برقم الجوال وكلمة المرور، والدور يحدد ما يراه كل حساب ويفعله."
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/admin/roles">الأدوار والصلاحيات</Link>
+          </Button>
+        }
       />
 
       <section className="rounded-2xl border border-line bg-white p-6">
         <h2 className="mb-4 text-lg font-bold">إضافة مستخدم</h2>
-        <CreateUserForm />
+        <CreateUserForm roles={options} />
       </section>
 
       <section className="flex flex-col gap-3">
@@ -43,7 +61,7 @@ export default async function UsersPage() {
                   </p>
                 </div>
                 <span className="rounded-full bg-ivory px-3 py-1 text-sm font-semibold">
-                  {ROLE_LABELS[u.role]}
+                  {labelOf(keyOf(u))}
                   {u.banned ? " · موقوف" : ""}
                 </span>
               </div>
@@ -54,13 +72,14 @@ export default async function UsersPage() {
                     <input type="hidden" name="userId" value={u.id} />
                     <select
                       name="role"
-                      defaultValue={u.role}
+                      defaultValue={keyOf(u)}
                       aria-label="الدور"
                       className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3"
                     >
-                      {ROLE_NAMES.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABELS[r]}
+                      {keyOf(u) ? null : <option value="">بلا دور</option>}
+                      {options.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
                         </option>
                       ))}
                     </select>

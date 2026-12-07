@@ -181,6 +181,7 @@ const FOOTER: Section = {
   pages: [
     { href: "/admin/settings", label: "الضبط", permission: { settings: ["update"] } },
     { href: "/admin/users", label: "المستخدمون", permission: { user: ["list"] } },
+    { href: "/admin/roles", label: "الأدوار", permission: { user: ["set-role"] } },
     { href: "/admin/audit", label: "سجل التدقيق", permission: { audit: ["read"] } },
   ],
 };

@@ -5,7 +5,7 @@ import { PushPrompt } from "@/components/admin/push-prompt";
 import { HideOn } from "@/components/admin/hide-on";
 import { AdminShell } from "@/components/admin/shell";
 import { NAV_COOKIE, navFor, quickActionsFor } from "@/lib/admin-nav";
-import { ROLE_LABELS, isRoleName, roleCan } from "@/lib/auth/permissions";
+import { roleCan, roleLabel as labelOf } from "@/lib/auth/permissions";
 import { requireSession } from "@/lib/auth/session";
 import { isSellingRateStale } from "@/lib/exchange-rates";
 import { pushConfig } from "@/lib/push";
@@ -14,7 +14,7 @@ import { RegisterServiceWorker } from "@/lib/pos-offline/register-sw";
 /** إطار الإدارة (D-119): القائمة المجمّعة الثابتة والشريط العلوي — كل رابط حسب صلاحية الدور (D-62). */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user } = await requireSession();
-  const roleLabel = isRoleName(user.role) ? ROLE_LABELS[user.role] : "";
+  const roleLabel = labelOf(user.role);
   const [rateMissing, jar] = await Promise.all([
     roleCan(user.role, { exchangeRate: ["update"] }) ? isSellingRateStale() : false,
     cookies(),

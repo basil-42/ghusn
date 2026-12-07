@@ -38,7 +38,7 @@ If something is ambiguous or not covered, **ask Basil before inventing business 
 - **App:** Next.js (App Router, Route Handlers for REST `/api/v1`), React 19, TypeScript strict.
 - **DB:** PostgreSQL 16 + **Prisma 6** (pinned; do not upgrade to Prisma 7 without discussing — config model changed).
 - **Validation:** Zod at every API boundary.
-- **Auth:** Better Auth, roles `OWNER` / `MANAGER` / `STAFF` (+ customers later, OTP via WhatsApp).
+- **Auth:** Better Auth. `OWNER` is fixed in code; every other role is created by the owner in `/admin/roles` (D-194) (+ customers later, OTP via WhatsApp).
 - **UI:** Tailwind CSS v4 + shadcn/ui, **RTL-first**, brand tokens in `apps/web/src/app/globals.css`.
 - **Data fetching/tables:** TanStack Query / TanStack Table.
 - **Jobs:** pg-boss (Postgres-backed queue).
@@ -101,7 +101,7 @@ Env lives in the **root** `.env` (copy from `.env.example`). Packages load it wi
 
 ### Auth (D-62, D-64, D-65)
 - Staff sign in with **phone (E.164 via `normalizePhone`) + password**; no self sign-up; the owner creates, bans and resets accounts.
-- Check **permissions, not role names**: `requirePermission({...})` / `roleCan()` in `apps/web/src/lib/auth/`. New screens add statements to `permissions.ts`.
+- Check **permissions, not role names**: `requirePermission({...})` / `roleCan()` in `apps/web/src/lib/auth/`. After `getSession()`, `session.user.role` is the access key: `OWNER` or a `StaffRole` id (D-194). New screens add statements to `permissions.ts` (OWNER role) and, if the owner may grant them, a `ROLE_ITEMS` entry in `@ghusn/core` (`role-catalog.ts`).
 - `proxy.ts` is only an optimistic cookie check; every protected page and server action must call `requireSession()` / `requirePermission()`.
 - **Never pass full DB rows to Client Components** — everything passed is sent to the browser. Map to the fields the UI needs (e.g. `listCategoryOptions()`), so costs and margins never reach staff. Prisma `Decimal` must be converted to strings first.
 

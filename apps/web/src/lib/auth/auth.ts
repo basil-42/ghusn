@@ -20,6 +20,8 @@ export const auth = betterAuth({
   advanced: { database: { generateId: false } },
   // الدخول بالبريد معطّل؛ الهاتف هو اسم الدخول الوحيد
   emailAndPassword: { enabled: false },
+  // الدور المخصّص (D-194) — يُقرأ مع الجلسة، ولا يُرسل من المتصفح
+  user: { additionalFields: { staffRoleId: { type: "string", required: false, input: false } } },
   session: {
     expiresIn: 7 * DAY,
     updateAge: DAY,

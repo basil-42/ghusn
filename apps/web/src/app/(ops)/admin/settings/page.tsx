@@ -130,10 +130,7 @@ export default async function SettingsPage() {
         </CardHeader>
         <div className="flex flex-col gap-2">
           {categories.map((c) => (
-            <ExpenseCategoryForm
-              key={c.id}
-              category={{ id: c.id, name: c.name, staffAllowed: c.staffAllowed, isActive: c.isActive }}
-            />
+            <ExpenseCategoryForm key={c.id} category={{ id: c.id, name: c.name, isActive: c.isActive }} />
           ))}
           <ExpenseCategoryForm />
         </div>

@@ -1,6 +1,8 @@
 import { inQuietHours, isRinging, type NotificationPriority, type NotificationTypeName } from "@ghusn/core";
 import { prisma, type NotificationType, type Prisma } from "@ghusn/db";
-import { ROLE_NAMES, roleCan } from "./auth/permissions";
+import { roleCan } from "./auth/permissions";
+import { allRoleDefs } from "./auth/role-store";
+import { loadRoles } from "./auth/roles";
 import { formatAmount } from "./format";
 import { navCounts } from "./nav-counts";
 
@@ -31,9 +33,18 @@ interface NotifyInput {
 
 /** المستخدمات النشطات اللاتي تملك أدوارهن الصلاحية. */
 async function audienceIds(db: Db, permissions: Permissions, exclude?: Permissions): Promise<string[]> {
-  const roles = ROLE_NAMES.filter((r) => roleCan(r, permissions) && !(exclude && roleCan(r, exclude)));
-  if (!roles.length) return [];
-  const users = await db.user.findMany({ where: { role: { in: roles }, banned: false }, select: { id: true } });
+  // المالك + كل دور مخصّص يملك الصلاحية (D-194)
+  await loadRoles();
+  const ok = (key: string) => roleCan(key, permissions) && !(exclude && roleCan(key, exclude));
+  const roleIds = allRoleDefs()
+    .map((d) => d.id)
+    .filter(ok);
+  const or = [
+    ...(ok("OWNER") ? [{ role: "OWNER" as const }] : []),
+    ...(roleIds.length ? [{ role: { not: "OWNER" as const }, staffRoleId: { in: roleIds } }] : []),
+  ];
+  if (!or.length) return [];
+  const users = await db.user.findMany({ where: { OR: or, banned: false }, select: { id: true } });
   return users.map((u) => u.id);
 }
 

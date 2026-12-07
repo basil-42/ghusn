@@ -1,10 +1,10 @@
 import { dec } from "@ghusn/core";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { discountLimitFor } from "@/lib/auth/limits";
 import { requirePermission } from "@/lib/auth/session";
 import { customerForPos } from "@/lib/customers";
 import { currentSellingRate } from "@/lib/pricing";
 import { getReturn } from "@/lib/returns";
-import { getPosSettings } from "@/lib/settings";
 import { getOpenShift, safeBalanceNow } from "@/lib/shifts";
 import { OpenShiftForm } from "./shift-forms";
 import { PosTerminal } from "./terminal";
@@ -36,8 +36,8 @@ export default async function PosPage({
       </Card>
     );
   }
-  const [settings, rate, customer] = await Promise.all([
-    getPosSettings(),
+  const [maxDiscountPercent, rate, customer] = await Promise.all([
+    discountLimitFor(user.role),
     currentSellingRate(),
     customerId ? customerForPos(customerId) : null,
   ]);
@@ -56,7 +56,7 @@ export default async function PosPage({
       ) : null}
       <PosTerminal
         key={credit?.returnId ?? customerId ?? "sale"}
-        maxDiscountPercent={settings.maxDiscountPercent}
+        maxDiscountPercent={maxDiscountPercent}
         hasRate={!!rate}
         credit={credit}
         customer={customer}

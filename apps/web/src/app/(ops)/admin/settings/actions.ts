@@ -38,7 +38,7 @@ const numberOf = (f: FormData, k: string) => Number(toLatinDigits(text(f, k)).re
 /** أسماء الحقول كما تظهر في سجل التدقيق (D-114). */
 const FIELD_LABELS: Record<string, string> = {
   weekStartsOn: "بداية الأسبوع",
-  maxDiscountPercent: "حد الخصم % (للجميع)",
+  maxDiscountPercent: "حد خصم المالك %",
   returnDays: "مدة المرتجع (يوم)",
   cashWalletId: "محفظة النقد",
   bankakWalletId: "محفظة بنكك",
@@ -109,20 +109,21 @@ export async function saveGeneralSettingsAction(_prev: FormState, formData: Form
 
 export async function savePosSettingsAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const session = await requirePermission({ settings: ["update"] });
+  const before = await getPosSettings();
   const parsed = posSettingsSchema.safeParse({
     maxDiscountPercent: numberOf(formData, "maxDiscountPercent"),
     returnDays: numberOf(formData, "returnDays"),
     cashWalletId: text(formData, "cashWalletId") || null,
     bankakWalletId: text(formData, "bankakWalletId") || null,
-    staffExpenseLimitSdg: numberOf(formData, "staffExpenseLimitSdg"),
+    // حد المصروف صار لكل دور (D-194) — القيمة القديمة تبقى كما هي
+    staffExpenseLimitSdg: before.staffExpenseLimitSdg,
     shortageAlertSdg: numberOf(formData, "shortageAlertSdg"),
   });
   if (!parsed.success) {
     return {
-      error: "حد الخصم بين 0 و100، ومدة المرتجع بين 0 و365 يوماً، وحد المصروف وحد تنبيه العجز أرقام صحيحة بالجنيه.",
+      error: "حد الخصم بين 0 و100، ومدة المرتجع بين 0 و365 يوماً، وحد تنبيه العجز رقم صحيح بالجنيه.",
     };
   }
-  const before = await getPosSettings();
   await savePosSettings(parsed.data);
   await auditSettings("نقطة البيع", session.user.id, before, parsed.data);
   revalidatePath("/admin/settings");
@@ -175,7 +176,6 @@ export async function saveExpenseCategoryAction(_prev: FormState, formData: Form
     await saveExpenseCategory({
       id: text(formData, "id") || null,
       name,
-      staffAllowed: formData.get("staffAllowed") === "on",
       isActive: formData.get("isActive") !== "off",
     });
   } catch (e) {
