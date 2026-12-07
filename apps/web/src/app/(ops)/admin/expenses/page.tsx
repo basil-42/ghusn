@@ -8,7 +8,7 @@ import { requirePermission } from "@/lib/auth/session";
 import { listExpenseCategories, listExpenses } from "@/lib/expenses";
 import { formatAmount, formatDateTime } from "@/lib/format";
 import { currentShopMonth } from "@/lib/reports";
-import { getPosSettings } from "@/lib/settings";
+import { expenseRulesFor } from "@/lib/auth/limits";
 import { ExpenseForm, VoidExpenseForm } from "./forms";
 import { PageHeader } from "@/components/admin/page-header";
 
@@ -19,11 +19,12 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   const full = roleCan(session.user.role, { expense: ["void"] });
   const { month: m } = await searchParams;
   const month = m && /^\d{4}-\d{2}$/.test(m) ? m : currentShopMonth();
-  const [categories, wallets, settings, expenses] = await Promise.all([
-    listExpenseCategories({ staffOnly: !full }),
+  // حد المصروف وأقسامه من الدور (D-194) لمن لا يملك «إدارة كل المصاريف»
+  const rules = full ? null : await expenseRulesFor(session.user.role);
+  const [categories, wallets, expenses] = await Promise.all([
+    listExpenseCategories({ onlyIds: rules?.categoryIds }),
     // «المتاح» للمالك فقط (D-86)، ويُمنع مبلغ فوقه (D-132)
     full ? walletPicks(roleCan(session.user.role, { wallet: ["update"] })) : [],
-    getPosSettings(),
     // الموظفة ترى ما سجّلته فقط
     listExpenses(shopMonthRange(month), full ? undefined : session.user.id),
   ]);
@@ -56,7 +57,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
           <ExpenseForm
             full={full}
             today={shopDay(new Date())}
-            limitSdg={settings.staffExpenseLimitSdg}
+            limitSdg={rules?.limitSdg ?? 0}
             categories={categories.map((c) => ({ value: c.id, label: c.name }))}
             wallets={wallets}
           />

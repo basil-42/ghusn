@@ -19,6 +19,9 @@ export type AuditType =
   | "USER_BANNED"
   | "USER_UNBANNED"
   | "USER_PASSWORD"
+  | "ROLE_CREATED"
+  | "ROLE_UPDATED"
+  | "ROLE_DELETED"
   | "CATEGORY_UPDATED"
   | "PRODUCT_UPDATED"
   | "PRODUCT_ARCHIVED"
@@ -37,6 +40,9 @@ const SENSITIVE: ReadonlySet<AuditType> = new Set([
   "USER_BANNED",
   "USER_UNBANNED",
   "USER_PASSWORD",
+  "ROLE_CREATED",
+  "ROLE_UPDATED",
+  "ROLE_DELETED",
   "LOGIN_FAILED",
 ]);
 

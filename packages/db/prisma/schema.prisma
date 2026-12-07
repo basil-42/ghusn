@@ -16,8 +16,26 @@ datasource db {
 
 enum Role {
   OWNER // المالك (باسل)
-  MANAGER // المديرة
-  STAFF // موظفة / كاشير
+  MANAGER // قديم (قبل D-194): غير المالك صلاحياته من staffRoleId
+  STAFF // كل من ليس مالكاً منذ D-194 (صلاحياته من staffRoleId)
+}
+
+// دور يُنشئه المالك (D-194): اسم وبنود صلاحيات (ROLE_ITEMS في @ghusn/core) وحدود. «المالك» ليس هنا — ثابت
+// في الكود. لا يُحذف دور عليه مستخدمون.
+model StaffRole {
+  id                 String   @id @default(cuid())
+  name               String   @unique
+  description        String?
+  items              String[]
+  // أقصى خصم في نقطة البيع، ٪
+  maxDiscountPercent Decimal  @db.Decimal(5, 2)
+  // حد المصروف الواحد من الدرج لمن لا يملك «إدارة كل المصاريف»
+  expenseLimitSdg    Int
+  // أقسام المصاريف المسموحة لمن لا يملك «إدارة كل المصاريف»
+  expenseCategoryIds String[]
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  users              User[]
 }
 
 model User {
@@ -31,6 +49,9 @@ model User {
   phoneNumber         String?   @unique
   phoneNumberVerified Boolean   @default(false)
   role                Role      @default(STAFF)
+  // دور مخصّص يُنشئه المالك (D-194) — لغير المالك؛ صلاحياته من الدور لا من «role»
+  staffRoleId         String?
+  staffRole           StaffRole? @relation(fields: [staffRoleId], references: [id], onDelete: Restrict)
   // إيقاف الحساب (بدل الحذف) — من إضافة admin
   banned              Boolean   @default(false)
   banReason           String?
@@ -1134,7 +1155,7 @@ model ReturnRefund {
 }
 
 // ---------- المصاريف ورأس المال (D-83) ----------
-// أقسام المصاريف — يضيفها المالك ويعدّلها؛ staffAllowed: تسجّلها الموظفة (حتى الحد في الضبط)
+// أقسام المصاريف — يضيفها المالك ويعدّلها. staffAllowed قديم (قبل D-194): الأقسام المسموحة صارت في كل دور
 model ExpenseCategory {
   id           String    @id @default(cuid())
   name         String    @unique

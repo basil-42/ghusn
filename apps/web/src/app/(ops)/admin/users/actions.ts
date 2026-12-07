@@ -8,14 +8,22 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { recordAudit } from "@/lib/audit";
 import { auth } from "@/lib/auth/auth";
-import { ROLE_LABELS, ROLE_NAMES, isRoleName } from "@/lib/auth/permissions";
+import { OWNER_LABEL } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 
 export type ActionState = { error?: string; success?: string };
 
 const PASSWORD_MIN = 8;
 const password = z.string().min(PASSWORD_MIN, `كلمة السر ${PASSWORD_MIN} أحرف على الأقل`);
-const role = z.enum(ROLE_NAMES as [string, ...string[]], { message: "اختاري الدور" });
+// «OWNER» أو معرّف دور مخصّص (D-194)
+const role = z.string({ message: "اختاري الدور" }).min(1, "اختاري الدور").max(40);
+
+/** يتحقق من الدور المختار ويعيد ما يُكتب في المستخدم. */
+async function resolveRole(key: string) {
+  if (key === "OWNER") return { role: "OWNER" as const, staffRoleId: null, label: OWNER_LABEL };
+  const r = await prisma.staffRole.findUnique({ where: { id: key }, select: { id: true, name: true } });
+  return r ? { role: "STAFF" as const, staffRoleId: r.id, label: r.name } : null;
+}
 
 const createSchema = z.object({
   name: z.string().trim().min(2, "اكتبي الاسم"),
@@ -32,9 +40,15 @@ function apiErrorMessage(error: unknown): string {
   throw error;
 }
 
-const roleLabel = (r: unknown) => (isRoleName(r) ? ROLE_LABELS[r] : String(r ?? "—"));
-const userName = async (id: string) =>
-  (await prisma.user.findUnique({ where: { id }, select: { name: true, role: true } })) ?? { name: "—", role: null };
+const userName = async (id: string) => {
+  const u = await prisma.user.findUnique({
+    where: { id },
+    select: { name: true, role: true, staffRoleId: true, staffRole: { select: { name: true } } },
+  });
+  if (!u) return { name: "—", key: null as string | null, label: "—" };
+  const key = u.role === "OWNER" ? "OWNER" : u.staffRoleId;
+  return { name: u.name, key, label: u.role === "OWNER" ? OWNER_LABEL : (u.staffRole?.name ?? "بلا دور") };
+};
 
 export async function createUser(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const session = await requirePermission({ user: ["create"] });
@@ -46,6 +60,8 @@ export async function createUser(_prev: ActionState, formData: FormData): Promis
   if (await prisma.user.findUnique({ where: { phoneNumber } })) {
     return { error: "يوجد مستخدم بهذا الرقم." };
   }
+  const chosen = await resolveRole(parsed.data.role);
+  if (!chosen) return { error: "اختاري الدور" };
 
   try {
     await auth.api.createUser({
@@ -53,11 +69,12 @@ export async function createUser(_prev: ActionState, formData: FormData): Promis
         name: parsed.data.name,
         email: internalEmailForPhone(phoneNumber),
         password: parsed.data.password,
-        role: parsed.data.role as "OWNER" | "MANAGER" | "STAFF",
+        role: chosen.role,
         data: { phoneNumber },
       },
       headers: await headers(),
     });
+    await prisma.user.update({ where: { phoneNumber }, data: { staffRoleId: chosen.staffRoleId } });
   } catch (error) {
     return { error: apiErrorMessage(error) };
   }
@@ -66,7 +83,7 @@ export async function createUser(_prev: ActionState, formData: FormData): Promis
     type: "USER_CREATED",
     actorId: session.user.id,
     title: `إضافة مستخدم · ${parsed.data.name}`,
-    detail: `${roleLabel(parsed.data.role)} · ${phoneNumber}`,
+    detail: `${chosen.label} · ${phoneNumber}`,
     href: "/admin/users",
   });
   revalidatePath("/admin/users");
@@ -100,7 +117,7 @@ export async function setBanned(formData: FormData): Promise<void> {
     type: banned ? "USER_BANNED" : "USER_UNBANNED",
     actorId: session.user.id,
     title: `${banned ? "إيقاف" : "إعادة تفعيل"} حساب · ${target.name}`,
-    detail: roleLabel(target.role),
+    detail: target.label,
     href: "/admin/users",
   });
   revalidatePath("/admin/users");
@@ -108,23 +125,26 @@ export async function setBanned(formData: FormData): Promise<void> {
 
 export async function setRole(formData: FormData): Promise<void> {
   const id = userId.parse(formData.get("userId"));
-  const newRole = role.parse(formData.get("role")) as "OWNER" | "MANAGER" | "STAFF";
+  const parsed = role.safeParse(formData.get("role"));
   const { session, error } = await requireOtherUser(id);
-  if (error) return;
+  if (error || !parsed.success) return;
+  const chosen = await resolveRole(parsed.data);
+  if (!chosen) return;
 
   const target = await userName(id);
-  await auth.api.setRole({ body: { userId: id, role: newRole }, headers: await headers() });
-  if (target.role !== newRole) {
-    await recordAudit({
-      type: "USER_ROLE",
-      actorId: session.user.id,
-      title: `تغيير الدور · ${target.name}`,
-      detail: `${roleLabel(target.role)} ← ${roleLabel(newRole)}`,
-      href: "/admin/users",
-      changes: [{ field: "الدور", before: roleLabel(target.role), after: roleLabel(newRole) }],
-    });
-  }
+  if (target.key === parsed.data) return;
+  // الدور يُقرأ مع كل طلب: التغيير يسري فوراً دون إنهاء الجلسة
+  await prisma.user.update({ where: { id }, data: { role: chosen.role, staffRoleId: chosen.staffRoleId } });
+  await recordAudit({
+    type: "USER_ROLE",
+    actorId: session.user.id,
+    title: `تغيير الدور · ${target.name}`,
+    detail: `${target.label} ← ${chosen.label}`,
+    href: "/admin/users",
+    changes: [{ field: "الدور", before: target.label, after: chosen.label }],
+  });
   revalidatePath("/admin/users");
+  revalidatePath("/admin/roles");
 }
 
 export async function resetPassword(_prev: ActionState, formData: FormData): Promise<ActionState> {

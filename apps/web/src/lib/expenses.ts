@@ -5,16 +5,18 @@ import { roleCan } from "./auth/permissions";
 import { nextDocumentNumber } from "./documents";
 import { getRateAt } from "./exchange-rates";
 import { PrivateImageError, savePrivateImage } from "./private-images";
-import { getPosSettings, posWallets } from "./settings";
+import { expenseRulesFor } from "./auth/limits";
+import { posWallets } from "./settings";
 import { safeShiftFor, voidShiftFor } from "./shifts";
 
 export class ExpenseError extends Error {}
 
-export async function listExpenseCategories(options: { staffOnly?: boolean; includeInactive?: boolean } = {}) {
+/** أقسام المصاريف؛ «onlyIds» للأقسام المسموحة لدور المستخدم (D-194). */
+export async function listExpenseCategories(options: { onlyIds?: string[]; includeInactive?: boolean } = {}) {
   return prisma.expenseCategory.findMany({
     where: {
       ...(options.includeInactive ? {} : { isActive: true }),
-      ...(options.staffOnly ? { staffAllowed: true } : {}),
+      ...(options.onlyIds ? { id: { in: options.onlyIds } } : {}),
     },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
@@ -45,8 +47,8 @@ export interface ExpenseInput {
 }
 
 /**
- * تسجيل مصروف (D-83) من محفظة بعملتها وسعر يوم الدفع. الموظفة: أقسام محددة فقط، من درج
- * الوردية، وحتى الحد في الضبط. النقد من درج وردية مفتوحة يُربط بها فينقص النقد المتوقع.
+ * تسجيل مصروف (D-83) من محفظة بعملتها وسعر يوم الدفع. من لا يملك «إدارة كل المصاريف»: أقسام دوره
+ * فقط، من درج الوردية، وحتى حد دوره (D-194). النقد من درج وردية مفتوحة يُربط بها فينقص النقد المتوقع.
  */
 export async function createExpense(input: ExpenseInput, user: { id: string; role: string }): Promise<string> {
   const full = roleCan(user.role, { expense: ["void"] });
@@ -59,10 +61,11 @@ export async function createExpense(input: ExpenseInput, user: { id: string; rol
   if (!wallet) throw new ExpenseError("اختاري المحفظة.");
 
   if (!full) {
-    if (!category.staffAllowed) throw new ExpenseError("هذا القسم تسجّله المديرة.");
-    const { staffExpenseLimitSdg } = await getPosSettings();
-    if (dec(input.amount).gt(staffExpenseLimitSdg)) {
-      throw new ExpenseError(`المبلغ فوق حدّك (${staffExpenseLimitSdg.toLocaleString("en-US")} ج.س) — تسجّله المديرة.`);
+    // حدود الدور (D-194): الأقسام المسموحة وحد المصروف الواحد
+    const rules = await expenseRulesFor(user.role);
+    if (!rules.categoryIds.includes(category.id)) throw new ExpenseError("هذا القسم ليس ضمن أقسامك — تسجّله المديرة.");
+    if (dec(input.amount).gt(rules.limitSdg)) {
+      throw new ExpenseError(`المبلغ فوق حدّك (${rules.limitSdg.toLocaleString("en-US")} ج.س) — تسجّله المديرة.`);
     }
     if (shopDay(input.spentAt) !== shopDay(new Date())) throw new ExpenseError("تسجّلين مصاريف اليوم فقط.");
   }
@@ -149,7 +152,6 @@ export async function getExpenseAttachment(id: string) {
 export async function saveExpenseCategory(input: {
   id: string | null;
   name: string;
-  staffAllowed: boolean;
   isActive: boolean;
 }): Promise<void> {
   const clash = await prisma.expenseCategory.findFirst({
@@ -159,12 +161,12 @@ export async function saveExpenseCategory(input: {
   if (input.id) {
     await prisma.expenseCategory.update({
       where: { id: input.id },
-      data: { name: input.name, staffAllowed: input.staffAllowed, isActive: input.isActive },
+      data: { name: input.name, isActive: input.isActive },
     });
   } else {
     const last = await prisma.expenseCategory.aggregate({ _max: { sortOrder: true } });
     await prisma.expenseCategory.create({
-      data: { name: input.name, staffAllowed: input.staffAllowed, sortOrder: (last._max.sortOrder ?? 0) + 1 },
+      data: { name: input.name, sortOrder: (last._max.sortOrder ?? 0) + 1 },
     });
   }
 }

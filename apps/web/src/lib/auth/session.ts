@@ -3,12 +3,20 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { auth } from "./auth";
 import { roleCan } from "./permissions";
+import { accessKey, loadRoles } from "./roles";
 
 /**
  * طبقة الوصول (DAL): الفحص الحقيقي للجلسة من قاعدة البيانات.
  * proxy.ts يفحص الكوكي فقط (فحص متفائل)؛ كل صفحة وعملية محمية تستدعي هذه الدوال.
  */
-export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
+export const getSession = cache(async () => {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) return session;
+  // الأدوار المخصّصة في الذاكرة قبل أي فحص، و«role» يصير مفتاح الوصول: OWNER أو معرّف الدور (D-194)
+  await loadRoles();
+  session.user.role = accessKey(session.user);
+  return session;
+});
 
 export async function requireSession() {
   const session = await getSession();

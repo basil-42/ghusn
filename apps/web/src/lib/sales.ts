@@ -23,7 +23,8 @@ import { nextDocumentNumber } from "./documents";
 import { reservedByVariant } from "./orders";
 import { SELLING_CURRENCY, getRateAt } from "./exchange-rates";
 import { currentSellingRate } from "./pricing";
-import { getPosSettings, posWallets } from "./settings";
+import { accessKeyOf, discountLimitFor } from "./auth/limits";
+import { posWallets } from "./settings";
 
 export class SaleError extends Error {}
 
@@ -110,7 +111,7 @@ export interface SaleInput {
 /**
  * البيع (D-80): الأسعار والإجماليات تُحسب على الخادم من قاعدة البيانات (لا يُوثق بأرقام الجهاز)،
  * والمخزون يُصرف من الدفعات (FEFO) بمتوسط التكلفة، والدفع المقسوم يدخل محفظتي النقد وبنكك —
- * كله في معاملة واحدة. قواعد ثابتة بلا موافقات (D-150): الخصم فوق حد الضبط، أو السعر تحت التكلفة،
+ * كله في معاملة واحدة. قواعد ثابتة بلا موافقات (D-150): الخصم فوق حد دور البائعة (D-194)، أو السعر تحت التكلفة،
  * أو رصيد لا يكفي — كلها ممنوعة برسالة تشرح السبب والحل.
  */
 export async function createSale(input: SaleInput, cashierId: string): Promise<{ id: string; number: string }> {
@@ -192,12 +193,13 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
   if (input.customerPhone && !customerPhone) throw new SaleError("رقم هاتف العميل غير صحيح.");
 
   // القواعد (D-150): خصم فوق الحد، تحت التكلفة، أو رصيد لا يكفي — ممنوعة
-  const settings = await getPosSettings();
+  // حد الخصم من دور البائعة (D-194)
+  const maxDiscountPercent = await discountLimitFor(await accessKeyOf(cashierId));
   const avg = (id: string) => byId.get(id)?.stockLevel?.avgCostUsd.toString() ?? "0";
   const discount = checkDiscount({
     subtotalSdg: totals.subtotalSdg,
     discountSdg: totals.discountSdg,
-    maxDiscountPercent: settings.maxDiscountPercent,
+    maxDiscountPercent,
     sdgPerUsd: rate,
     lines: totals.lines.map((l) => ({
       key: l.key,
@@ -209,7 +211,7 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
   const reasons: string[] = [];
   if (discount.overLimit) {
     reasons.push(
-      `الخصم ${discount.discountRatio.mul(100).toFixed(1)}% — أقصى خصم ${settings.maxDiscountPercent}%. عدّلي الخصم.`,
+      `الخصم ${discount.discountRatio.mul(100).toFixed(1)}% — أقصى خصم ${maxDiscountPercent}%. عدّلي الخصم.`,
     );
   }
   for (const id of discount.belowCost) {

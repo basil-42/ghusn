@@ -74,7 +74,7 @@ export function PosSettingsForm({
       <Messages state={state} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={field}>
-          <span className="font-semibold">حد الخصم % (للجميع)</span>
+          <span className="font-semibold">حد خصم المالك %</span>
           <Input
             name="maxDiscountPercent"
             defaultValue={String(initial.maxDiscountPercent)}
@@ -82,18 +82,8 @@ export function PosSettingsForm({
             dir="ltr"
           />
           <span className="text-xs text-muted-foreground">
-            أقصى خصم على الفاتورة لكل الحسابات. فوقه ممنوع، والبيع تحت التكلفة ممنوع دائماً.
+            أقصى خصم على فاتورتك أنت. حدود الآخرين في «الأدوار». البيع تحت التكلفة ممنوع دائماً.
           </span>
-        </label>
-        <label className={field}>
-          <span className="font-semibold">حد مصروف الموظفة (ج.س)</span>
-          <Input
-            name="staffExpenseLimitSdg"
-            defaultValue={String(initial.staffExpenseLimitSdg)}
-            inputMode="numeric"
-            dir="ltr"
-          />
-          <span className="text-xs text-muted-foreground">للمصروف الواحد من درج الوردية، في الأقسام المسموحة لها.</span>
         </label>
         <label className={field}>
           <span className="font-semibold">تنبيه عجز الوردية (ج.س)</span>
@@ -233,11 +223,7 @@ export function ReceiptSettingsForm({ initial }: { initial: ReceiptSettings }) {
 }
 
 /** قسم مصاريف: الاسم، هل تسجّله الموظفة، ونشط أم موقوف (لا حذف — المصاريف القديمة مرتبطة به). */
-export function ExpenseCategoryForm({
-  category,
-}: {
-  category?: { id: string; name: string; staffAllowed: boolean; isActive: boolean };
-}) {
+export function ExpenseCategoryForm({ category }: { category?: { id: string; name: string; isActive: boolean } }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveExpenseCategoryAction, {});
   useActionToast(state);
   return (
@@ -251,15 +237,6 @@ export function ExpenseCategoryForm({
         className="w-44"
         required
       />
-      <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          name="staffAllowed"
-          defaultChecked={category?.staffAllowed ?? false}
-          className="size-5 accent-primary"
-        />
-        تسجّله الموظفة
-      </label>
       {category ? (
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <select
