@@ -1,5 +1,6 @@
 /**
  * إعداد حساب المالك: الاسم ورقم الهاتف وكلمة السر — يُشغَّل مرة عند التجهيز أو لاستعادة الدخول.
+ * الاستعادة تُوقف التحقق بخطوتين أيضاً (D-198) — لمن ضاع جواله ورموز الاسترداد معاً؛ يُفعَّل من جديد من «الأمان».
  *   pnpm owner:setup
  * بدون أسئلة (للخوادم والاختبارات): OWNER_NAME و OWNER_PHONE و OWNER_PASSWORD في البيئة.
  */
@@ -105,10 +106,16 @@ async function main() {
     }
     // كلمة سر جديدة ← إنهاء أي جلسات قديمة
     await tx.session.deleteMany({ where: { userId: user.id } });
-    return user;
+    // الاستعادة الكاملة: إيقاف التحقق بخطوتين ونسيان الأجهزة الموثوقة
+    const had2fa = user.twoFactorEnabled;
+    await tx.twoFactor.deleteMany({ where: { userId: user.id } });
+    await tx.verification.deleteMany({ where: { identifier: { startsWith: "trust-device-" }, value: user.id } });
+    if (had2fa) await tx.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } });
+    return { user, had2fa };
   });
 
-  console.log(`✓ حساب المالك جاهز: ${owner.name} — ${owner.phoneNumber}`);
+  console.log(`✓ حساب المالك جاهز: ${owner.user.name} — ${owner.user.phoneNumber}`);
+  if (owner.had2fa) console.log("  أُوقف التحقق بخطوتين — فعّله من جديد من «الأمان» بعد الدخول.");
 }
 
 main()

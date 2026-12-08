@@ -15,6 +15,7 @@ import {
   Plus,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   Store,
@@ -275,6 +276,14 @@ function Sidebar({
               <span className="text-xs text-ivory/60">{user.roleLabel}</span>
             </span>
           )}
+          <Link
+            href="/admin/security"
+            aria-label="الأمان"
+            title="الأمان والتحقق بخطوتين"
+            className="flex size-10 items-center justify-center rounded-xl text-ivory/80 hover:bg-ivory/10 hover:text-ivory"
+          >
+            <ShieldCheck aria-hidden className="size-5" />
+          </Link>
           <form action={logout}>
             <button
               type="submit"

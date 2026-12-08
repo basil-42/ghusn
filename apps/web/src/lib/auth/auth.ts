@@ -3,8 +3,9 @@ import { normalizePhone } from "@ghusn/core";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
-import { admin, phoneNumber } from "better-auth/plugins";
+import { admin, phoneNumber, twoFactor } from "better-auth/plugins";
 import { ac, roles } from "./permissions";
+import { generateBackupCodes } from "./two-factor";
 
 const DAY = 60 * 60 * 24;
 
@@ -52,6 +53,12 @@ export const auth = betterAuth({
       defaultRole: "STAFF",
       adminRoles: ["OWNER"],
       bannedUserMessage: "هذا الحساب موقوف. تواصلي مع المالك.",
+    }),
+    // التحقق بخطوتين (D-198): رمز من تطبيق المصادقة أو رمز استرداد؛ «تذكّر هذا الجهاز» 30 يوماً
+    twoFactor({
+      issuer: "Ghusn",
+      trustDeviceMaxAge: 30 * DAY,
+      backupCodeOptions: { customBackupCodesGenerate: () => generateBackupCodes(10) },
     }),
     // يجب أن تكون الأخيرة: تكتب الكوكيز من Server Actions
     nextCookies(),

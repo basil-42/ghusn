@@ -1,10 +1,11 @@
 import { prisma } from "@ghusn/db";
+import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { OWNER_LABEL } from "@/lib/auth/permissions";
 import { listRoles } from "@/lib/staff-roles";
 import { requirePermission } from "@/lib/auth/session";
-import { setBanned, setRole } from "./actions";
+import { resetTwoFactor, setBanned, setRole } from "./actions";
 import { CreateUserForm, ResetPasswordForm } from "./forms";
 import { PageHeader } from "@/components/admin/page-header";
 
@@ -13,7 +14,15 @@ export default async function UsersPage() {
   const [users, roles] = await Promise.all([
     prisma.user.findMany({
       orderBy: [{ banned: "asc" }, { createdAt: "asc" }],
-      select: { id: true, name: true, phoneNumber: true, role: true, staffRoleId: true, banned: true },
+      select: {
+        id: true,
+        name: true,
+        phoneNumber: true,
+        role: true,
+        staffRoleId: true,
+        banned: true,
+        twoFactorEnabled: true,
+      },
     }),
     listRoles(),
   ]);
@@ -60,9 +69,16 @@ export default async function UsersPage() {
                     {u.phoneNumber ?? "—"}
                   </p>
                 </div>
-                <span className="rounded-full bg-ivory px-3 py-1 text-sm font-semibold">
-                  {labelOf(keyOf(u))}
-                  {u.banned ? " · موقوف" : ""}
+                <span className="flex flex-wrap items-center gap-2">
+                  {u.twoFactorEnabled ? (
+                    <span className="flex items-center gap-1 rounded-full bg-sage/15 px-3 py-1 text-sm font-semibold text-forest">
+                      <ShieldCheck aria-hidden className="size-4" /> تحقق بخطوتين
+                    </span>
+                  ) : null}
+                  <span className="rounded-full bg-ivory px-3 py-1 text-sm font-semibold">
+                    {labelOf(keyOf(u))}
+                    {u.banned ? " · موقوف" : ""}
+                  </span>
                 </span>
               </div>
 
@@ -97,6 +113,20 @@ export default async function UsersPage() {
                   </form>
                 </div>
               )}
+              {!isSelf && u.twoFactorEnabled ? (
+                <form
+                  action={resetTwoFactor}
+                  className="flex flex-wrap items-center gap-3 border-t border-line pt-3 text-sm"
+                >
+                  <input type="hidden" name="userId" value={u.id} />
+                  <span className="min-w-0 flex-1 text-muted-foreground">
+                    ضاع جوالها ورموز الاسترداد؟ ألغي التحقق بخطوتين لتدخل بكلمة السر ثم تفعّله من جديد.
+                  </span>
+                  <Button type="submit" variant="outline" size="sm">
+                    إلغاء التحقق بخطوتين
+                  </Button>
+                </form>
+              ) : null}
             </article>
           );
         })}
