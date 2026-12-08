@@ -5,6 +5,8 @@ import { requirePermission } from "@/lib/auth/session";
 import { Decimal, dec, shopDay } from "@ghusn/core";
 import { roleCan } from "@/lib/auth/permissions";
 import { formatAmount, formatDateTime, formatTime } from "@/lib/format";
+import { CashierTable } from "@/components/admin/cashier-table";
+import { cashierSummary } from "@/lib/cashier-summary";
 import { getOpenShift, shiftSummary } from "@/lib/shifts";
 import { CloseShiftForm } from "../shift-forms";
 
@@ -31,6 +33,8 @@ export default async function ShiftPage({ searchParams }: { searchParams: Promis
     );
   }
   const isOpen = !summary.closedAt;
+  // حسب البائعة (D-195): كل من باع أو سجّل مرتجعاً على هذه الوردية
+  const cashiers = await cashierSummary({ shiftId: summary.id });
   const mine = summary.userId === user.id;
   const n = (v: string) => dec(v);
   // ما دخل الخزنة غير البيع، وما خرج منها — للملخص ونافذة الإغلاق
@@ -122,6 +126,14 @@ export default async function ShiftPage({ searchParams }: { searchParams: Promis
           </ul>
         </Card>
       ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>حسب البائعة</CardTitle>
+          <CardDescription>من باع على هذه الوردية، وكم استلمت نقداً وبنكك.</CardDescription>
+        </CardHeader>
+        <CashierTable data={cashiers} />
+      </Card>
 
       {isOpen && (mine || approver) ? (
         <Card>

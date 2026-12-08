@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
+import { CashierTable } from "@/components/admin/cashier-table";
+import { cashierSummary } from "@/lib/cashier-summary";
 import { dayClose } from "@/lib/day-close";
 import { formatAmount, formatMargin, formatTime } from "@/lib/format";
 import { compareLabel, periodHref, periodTitle, readReportPeriod } from "@/lib/report-period";
@@ -87,7 +89,10 @@ export default async function DayClosePage({
   const withProfit = roleCan(session.user.role, { report: ["read"], cost: ["read"] });
   const params = await searchParams;
   const period = await readReportPeriod({ ...params, p: "day", from: undefined, to: undefined, month: undefined });
-  const d = await dayClose(period, { withProfit, compare: period.compare });
+  const [d, cashiers] = await Promise.all([
+    dayClose(period, { withProfit, compare: period.compare }),
+    cashierSummary({ range: { start: period.start, end: period.end } }),
+  ]);
   const title = periodTitle(period);
   const vs = compareLabel(period);
   const prev = d.prev;
@@ -183,6 +188,15 @@ export default async function DayClosePage({
           sub={!dec(d.discountsSdg).isZero() ? `خصومات ممنوحة ${sdg(d.discountsSdg)}` : undefined}
         />
       </div>
+
+      {/* حسب البائعة (D-195): من باع ماذا ومن استلم النقد — فواتير المحل فقط */}
+      <Card>
+        <CardHeader>
+          <CardTitle>حسب البائعة</CardTitle>
+          <CardDescription>فواتير المحل اليوم: من باع، وكيف استُلم المال، والخصومات والمرتجعات.</CardDescription>
+        </CardHeader>
+        <CashierTable data={cashiers} />
+      </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
