@@ -218,7 +218,8 @@ UMAMI_WEBSITE_ID=القيمة-المنسوخة
 **قبل البدء:** تأكد أن نقطة البيع لا تحمل فواتير دون اتصال لم تُرسل (شارة «بانتظار الإرسال» = 0) على كل جهاز.
 
 1. **Cloudflare** ← DNS ← Add record: Type `CNAME`، Name `admin`، Target `ghusn.store`، Proxy **Proxied** (برتقالي) ← Save.
-2. **Coolify** ← التطبيق ← **Configuration ← General ← Domains**: أضف بعد الموجود بفاصلة: `https://ghusn.store,https://admin.ghusn.store` ← Save ← **Redeploy**. افتح `https://admin.ghusn.store/admin` — يجب أن تفتح (والقديم ما زال يعمل).
+2. **Coolify** ← التطبيق ← **Domains** ← **+ Add Domain**: Protocol `https`، Domain `admin.ghusn.store`، Port `3000`، Path فارغ ← Save. ثم `⋯` على سطره ← Search engine indexing = **Noindex** ← Save. ← **Redeploy**. افتح `https://admin.ghusn.store/admin` — يجب أن تفتح (والقديم ما زال يعمل).
+   - Coolify يضيف تلقائياً `www.admin.ghusn.store` لأن «www redirect» إعداد عام للتطبيق (يبقى **Redirect to non-www** من أجل `www.ghusn.store`). اتركه: بلا سجل DNS لا يصل إليه أحد، ويظهر «DNS mismatch» — **لا تُنشئ له سجلاً في Cloudflare**.
 3. **Environment Variables** ← أضف `ADMIN_HOST=admin.ghusn.store` وغيّر `BETTER_AUTH_URL` إلى `https://admin.ghusn.store` ← Save ← **Redeploy**.
 4. **تحقّق:** `https://admin.ghusn.store` ← صفحة الدخول ← الدخول يعمل. `https://ghusn.store/admin` ← «الصفحة غير موجودة». `https://ghusn.store` ← المتجر كما هو.
 5. **الأجهزة:** كل الجلسات تبقى لكن على النطاق القديم؛ سجّل الدخول من جديد على `admin.ghusn.store`. احذف تطبيق نقطة البيع المثبّت من الشاشة الرئيسية وثبّته من `https://admin.ghusn.store/pos`، ثم فعّل الإشعارات من جديد (الإشعارات مربوطة بالنطاق).

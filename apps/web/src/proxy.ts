@@ -39,8 +39,8 @@ function byHost(request: NextRequest): NextResponse | null {
   if (kind === "store") {
     if (!isAdminOnlyPath(pathname)) return null;
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-    // صفحة «غير موجودة» الخاصة بالمتجر (مسار لا يطابق شيئاً)
-    return withSecurityHeaders(NextResponse.rewrite(new URL("/__not-found", request.url)));
+    // صفحة «غير موجودة» بقالب المتجر (D-197): مسار عربي لا يطابق شيئاً ← [locale]/[...rest]
+    return withSecurityHeaders(NextResponse.rewrite(new URL("/ar/__not-found", request.url)));
   }
   if (isAdminOnlyPath(pathname) || isSharedPath(pathname)) return null;
   if (pathname === "/") {
