@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { RegisterServiceWorker } from "@/lib/pos-offline/register-sw";
+import { PosNav } from "./pos-nav";
 
 export const metadata: Metadata = { title: "نقطة البيع | غصن" };
 
@@ -17,27 +18,21 @@ export default async function PosLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen flex-col bg-background print:bg-white">
       <RegisterServiceWorker />
-      <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-4 py-2 print:hidden">
-        <Link href="/pos" aria-label="نقطة البيع">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 sm:gap-3 sm:px-4 print:hidden">
+        <Link href="/pos" aria-label="نقطة البيع" className="shrink-0">
           <Image src="/brand/logo-ar-mark-forest.svg" alt="غصن" width={88} height={45} loading="eager" />
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-1 sm:gap-2">
           <span className="hidden truncate text-sm sm:inline">{user.name}</span>
           {/* كمبيوتر المحل يعمل على نقطة البيع غالباً — التنبيه هنا أهم مكان (D-109) */}
           {roleCan(user.role, { order: ["read"] }) ? <NotificationBell /> : null}
-          <Button asChild variant="outline" size="sm">
-            <Link href="/pos/returns">مرتجع</Link>
+          <PosNav />
+          {/* الرئيسية متاحة للجميع وتعرض ما تسمح به الصلاحيات — حتى دور «البيع فقط» يرجع منها (D-196) */}
+          <Button asChild variant="ghost" size="sm" aria-label="لوحة الإدارة">
+            <Link href="/admin">
+              <LayoutDashboard aria-hidden />
+            </Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/pos/shift">الوردية</Link>
-          </Button>
-          {roleCan(user.role, { product: ["read"] }) ? (
-            <Button asChild variant="ghost" size="sm" aria-label="لوحة الإدارة">
-              <Link href="/admin">
-                <LayoutDashboard aria-hidden />
-              </Link>
-            </Button>
-          ) : null}
           <form action={logout}>
             <Button variant="ghost" size="sm" type="submit" aria-label="خروج">
               <LogOut aria-hidden />
