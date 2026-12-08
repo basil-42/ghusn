@@ -1,3 +1,4 @@
+import { storeHref } from "@/lib/hosts";
 import { AlertTriangle } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -29,6 +30,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         quick={quickActionsFor(user.role)}
         user={{ name: user.name, roleLabel }}
         initialCollapsed={jar.get(NAV_COOKIE)?.value === "collapsed"}
+        storeUrl={storeHref()}
         notice={
           <>
             <PushPrompt publicKey={pushConfig()?.publicKey ?? null} />

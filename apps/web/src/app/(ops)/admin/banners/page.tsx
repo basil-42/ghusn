@@ -1,3 +1,4 @@
+import { storeHref } from "@/lib/hosts";
 import { bannerPeriod, MAX_HOME_BANNERS, shopDay } from "@ghusn/core";
 import { ExternalLink, Plus } from "lucide-react";
 import type { Metadata } from "next";
@@ -87,7 +88,7 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <a
-              href="/"
+              href={storeHref()}
               target="_blank"
               rel="noreferrer"
               className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-4 text-sm font-semibold hover:bg-muted"
