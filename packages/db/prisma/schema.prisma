@@ -56,11 +56,14 @@ model User {
   banned              Boolean   @default(false)
   banReason           String?
   banExpires          DateTime?
+  // التحقق بخطوتين (D-198) — يُفعَّل بعد تأكيد أول رمز
+  twoFactorEnabled    Boolean   @default(false)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
   sessions           Session[]
   accounts           Account[]
+  twoFactors         TwoFactor[]
   ratesEntered       ExchangeRate[]
   productsCreated    Product[]
   supplierEntries    SupplierLedgerEntry[]   @relation("entryCreatedBy")
@@ -104,6 +107,21 @@ model User {
   orderMessagesSent  OrderMessageLog[]
   auditEvents        AuditEvent[]            @relation("auditActor")
   customerNotes      CustomerNote[]          @relation("customerNoteBy")
+}
+
+/// التحقق بخطوتين (D-198، إضافة twoFactor في Better Auth): السر ورموز الاسترداد مشفّرة بـ BETTER_AUTH_SECRET
+model TwoFactor {
+  id                      String    @id @default(cuid())
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+
+  @@index([userId])
+  @@index([secret])
 }
 
 model Session {

@@ -1,5 +1,6 @@
 import { storeHref } from "@/lib/hosts";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { prisma } from "@ghusn/db";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { PushPrompt } from "@/components/admin/push-prompt";
@@ -16,9 +17,15 @@ import { RegisterServiceWorker } from "@/lib/pos-offline/register-sw";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user } = await requireSession();
   const roleLabel = labelOf(user.role);
-  const [rateMissing, jar] = await Promise.all([
+  const [rateMissing, jar, owner2fa] = await Promise.all([
     roleCan(user.role, { exchangeRate: ["update"] }) ? isSellingRateStale() : false,
     cookies(),
+    // تذكير المالك حتى يفعّل التحقق بخطوتين (D-198)
+    user.role === "OWNER"
+      ? prisma.user
+          .findUnique({ where: { id: user.id }, select: { twoFactorEnabled: true } })
+          .then((u) => !!u?.twoFactorEnabled)
+      : true,
   ]);
 
   return (
@@ -34,6 +41,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         notice={
           <>
             <PushPrompt publicKey={pushConfig()?.publicKey ?? null} />
+            {owner2fa ? null : (
+              <HideOn paths={["/admin/security"]}>
+                <Link
+                  href="/admin/security"
+                  className="flex items-center gap-2 border-b border-gold/40 bg-gold/10 px-4 py-3 text-sm font-semibold text-warning md:px-8"
+                >
+                  <ShieldAlert aria-hidden className="size-4 shrink-0" />
+                  احمِ حسابك: فعّل التحقق بخطوتين — دقيقتان فقط
+                </Link>
+              </HideOn>
+            )}
             {rateMissing ? (
               // في الرئيسية يظهر شارةً ضمن «يحتاج إجراء» (D-136)
               <HideOn paths={["/admin"]}>

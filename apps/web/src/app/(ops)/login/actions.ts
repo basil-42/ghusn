@@ -2,11 +2,12 @@
 
 import { normalizePhone } from "@ghusn/core";
 import { APIError } from "better-auth/api";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { recordLogin } from "@/lib/audit";
 import { auth } from "@/lib/auth/auth";
+import { PENDING_2FA_COOKIE, PENDING_2FA_MAX_AGE } from "@/lib/auth/two-factor";
 import { SlidingWindowLimiter, clientIp } from "@/lib/rate-limit";
 
 // حماية من تخمين كلمات السر: 5 محاولات في الدقيقة لكل عنوان، و10 محاولات فاشلة في 15 دقيقة لكل رقم
@@ -40,13 +41,16 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
 
   if (perPhone.isLimited(phoneNumber)) return { error: TOO_MANY, phone: phoneInput };
 
+  let needsCode = false;
   try {
-    await auth.api.signInPhoneNumber({
+    const result = await auth.api.signInPhoneNumber({
       body: { phoneNumber, password: parsed.data.password, rememberMe: true },
       headers: requestHeaders,
     });
     perPhone.reset(phoneNumber);
-    await recordLogin(phoneNumber, true);
+    // التحقق بخطوتين مفعّل ولا جهاز موثوق: لا جلسة بعد — الخطوة الثانية في /login/verify
+    needsCode = "twoFactorRedirect" in result && result.twoFactorRedirect === true;
+    if (!needsCode) await recordLogin(phoneNumber, true);
   } catch (error) {
     if (error instanceof APIError) {
       perPhone.hit(phoneNumber);
@@ -69,6 +73,16 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     throw error;
   }
 
+  if (needsCode) {
+    (await cookies()).set(PENDING_2FA_COOKIE, phoneNumber, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/login",
+      maxAge: PENDING_2FA_MAX_AGE,
+    });
+    redirect("/login/verify");
+  }
   redirect("/admin");
 }
 

@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { auth } from "./auth";
@@ -10,7 +10,11 @@ import { accessKey, loadRoles } from "./roles";
  * proxy.ts يفحص الكوكي فقط (فحص متفائل)؛ كل صفحة وعملية محمية تستدعي هذه الدوال.
  */
 export const getSession = cache(async () => {
-  const session = await auth.api.getSession({ headers: await headers() });
+  // الكوكيز من cookies() لا من ترويسة الطلب: بعد عملية تستبدل الجلسة (تفعيل التحقق بخطوتين D-198) يُعاد عرض
+  // الصفحة في نفس الطلب، وcookies() وحدها تحمل الكوكي الجديد
+  const h = new Headers(await headers());
+  h.set("cookie", (await cookies()).toString());
+  const session = await auth.api.getSession({ headers: h });
   if (!session) return session;
   // الأدوار المخصّصة في الذاكرة قبل أي فحص، و«role» يصير مفتاح الوصول: OWNER أو معرّف الدور (D-194)
   await loadRoles();

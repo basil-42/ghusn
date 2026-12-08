@@ -172,3 +172,28 @@ export async function resetPassword(_prev: ActionState, formData: FormData): Pro
   });
   return { success: "تم تغيير كلمة السر." };
 }
+
+/**
+ * إلغاء التحقق بخطوتين لمستخدمة ضاع جوالها ورموزها (D-198) — للمالك فقط ولغيره؛ تُفعّله من جديد من «الأمان».
+ * تُنهى جلساتها أيضاً: من يحمل جوالها الضائع لا يبقى داخلاً.
+ */
+export async function resetTwoFactor(formData: FormData): Promise<void> {
+  const id = userId.parse(formData.get("userId"));
+  const { session, error } = await requireOtherUser(id);
+  if (error) return;
+  await prisma.$transaction([
+    prisma.twoFactor.deleteMany({ where: { userId: id } }),
+    prisma.verification.deleteMany({ where: { identifier: { startsWith: "trust-device-" }, value: id } }),
+    prisma.user.update({ where: { id }, data: { twoFactorEnabled: false } }),
+    prisma.session.deleteMany({ where: { userId: id } }),
+  ]);
+  const target = await userName(id);
+  await recordAudit({
+    type: "TWO_FACTOR_RESET",
+    actorId: session.user.id,
+    title: `إلغاء التحقق بخطوتين · ${target.name}`,
+    detail: "أُنهيت جلساتها؛ تُفعّله من جديد من «الأمان»",
+    href: "/admin/users",
+  });
+  revalidatePath("/admin/users");
+}

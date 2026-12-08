@@ -30,7 +30,11 @@ export type AuditType =
   | "PARTNER_UPDATED"
   | "STATEMENT_ISSUED"
   | "LOGIN"
-  | "LOGIN_FAILED";
+  | "LOGIN_FAILED"
+  | "TWO_FACTOR_ENABLED"
+  | "TWO_FACTOR_DISABLED"
+  | "TWO_FACTOR_CODES"
+  | "TWO_FACTOR_RESET";
 
 /** الأنواع الحساسة دائماً (تظهر في «تستحق انتباهك»). */
 const SENSITIVE: ReadonlySet<AuditType> = new Set([
@@ -44,6 +48,8 @@ const SENSITIVE: ReadonlySet<AuditType> = new Set([
   "ROLE_UPDATED",
   "ROLE_DELETED",
   "LOGIN_FAILED",
+  "TWO_FACTOR_DISABLED",
+  "TWO_FACTOR_RESET",
 ]);
 
 export interface AuditInput {
@@ -96,7 +102,14 @@ export async function recordLogin(phoneNumber: string, ok: boolean, reason?: str
   const meta = await requestMeta();
   const device = deviceLabel(meta.userAgent);
   if (ok) {
-    await recordAudit({ type: "LOGIN", actorId: user?.id ?? null, title: "تسجيل دخول", detail: device });
+    // الدخول برمز استرداد (D-198) حساس: قد يعني ضياع الجوال
+    await recordAudit({
+      type: "LOGIN",
+      actorId: user?.id ?? null,
+      title: reason ? `تسجيل دخول · ${reason}` : "تسجيل دخول",
+      detail: device,
+      sensitive: Boolean(reason),
+    });
     return;
   }
   await recordAudit({
