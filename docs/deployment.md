@@ -211,3 +211,16 @@ UMAMI_WEBSITE_ID=القيمة-المنسوخة
 **ممنوع على الخادم:** `docker volume prune` و`docker system prune --volumes` — قد يحذفان قاعدة البيانات والصور. للفحص فقط: `df -h /` و`docker system df`.
 
 **إن أغلقت على نفسك:** hPanel ← Firewall ← أطفئ المجموعة ← **Apply changes** (يعود كل شيء فوراً)، أو استخدم **Web console** من hPanel.
+
+## نطاق الإدارة — admin.ghusn.store (D-197)
+الإدارة ونقطة البيع على نطاقها الخاص، و`ghusn.store/admin` و`/pos` و`/login` تصبح 404 (بلا تحويل). المفتاح متغير واحد: `ADMIN_HOST`.
+
+**قبل البدء:** تأكد أن نقطة البيع لا تحمل فواتير دون اتصال لم تُرسل (شارة «بانتظار الإرسال» = 0) على كل جهاز.
+
+1. **Cloudflare** ← DNS ← Add record: Type `CNAME`، Name `admin`، Target `ghusn.store`، Proxy **Proxied** (برتقالي) ← Save.
+2. **Coolify** ← التطبيق ← **Configuration ← General ← Domains**: أضف بعد الموجود بفاصلة: `https://ghusn.store,https://admin.ghusn.store` ← Save ← **Redeploy**. افتح `https://admin.ghusn.store/admin` — يجب أن تفتح (والقديم ما زال يعمل).
+3. **Environment Variables** ← أضف `ADMIN_HOST=admin.ghusn.store` وغيّر `BETTER_AUTH_URL` إلى `https://admin.ghusn.store` ← Save ← **Redeploy**.
+4. **تحقّق:** `https://admin.ghusn.store` ← صفحة الدخول ← الدخول يعمل. `https://ghusn.store/admin` ← «الصفحة غير موجودة». `https://ghusn.store` ← المتجر كما هو.
+5. **الأجهزة:** كل الجلسات تبقى لكن على النطاق القديم؛ سجّل الدخول من جديد على `admin.ghusn.store`. احذف تطبيق نقطة البيع المثبّت من الشاشة الرئيسية وثبّته من `https://admin.ghusn.store/pos`، ثم فعّل الإشعارات من جديد (الإشعارات مربوطة بالنطاق).
+
+**التراجع:** احذف `ADMIN_HOST` وأعد `BETTER_AUTH_URL` إلى `https://ghusn.store` ← Redeploy — يعود كل شيء كما كان.

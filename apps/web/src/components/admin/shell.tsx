@@ -71,12 +71,15 @@ export function AdminShell({
   quick,
   initialCollapsed,
   notice,
+  storeUrl,
   children,
 }: {
   nav: NavModel;
   user: { name: string; roleLabel: string };
   quick: QuickAction[];
   initialCollapsed: boolean;
+  /** «عرض المتجر»: «/» أو رابط المتجر المطلق حين تكون الإدارة على نطاقها (D-197) */
+  storeUrl: string;
   /** شريط تحت الرأس (تنبيه سعر الصرف، تفعيل الإشعارات) */
   notice?: React.ReactNode;
   children: React.ReactNode;
@@ -107,7 +110,14 @@ export function AdminShell({
           collapsed ? "w-[4.5rem]" : "w-60",
         )}
       >
-        <Sidebar nav={nav} user={user} current={current} collapsed={collapsed} onToggle={toggleCollapsed} />
+        <Sidebar
+          nav={nav}
+          user={user}
+          current={current}
+          collapsed={collapsed}
+          onToggle={toggleCollapsed}
+          storeUrl={storeUrl}
+        />
       </aside>
 
       {drawer ? (
@@ -119,7 +129,14 @@ export function AdminShell({
             onClick={() => setDrawer(false)}
           />
           <aside className="absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col bg-forest text-ivory shadow-xl">
-            <Sidebar nav={nav} user={user} current={current} collapsed={false} onClose={() => setDrawer(false)} />
+            <Sidebar
+              nav={nav}
+              user={user}
+              current={current}
+              collapsed={false}
+              onClose={() => setDrawer(false)}
+              storeUrl={storeUrl}
+            />
           </aside>
         </div>
       ) : null}
@@ -134,7 +151,7 @@ export function AdminShell({
           </div>
           {/* «عرض المتجر» (D-172): يفتح المتجر في تبويب جديد لمعاينة التعديلات؛ على الجوال في القائمة */}
           <a
-            href="/"
+            href={storeUrl}
             target="_blank"
             rel="noopener"
             className="hidden min-h-11 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-muted sm:flex"
@@ -176,6 +193,7 @@ function Sidebar({
   collapsed,
   onToggle,
   onClose,
+  storeUrl,
 }: {
   nav: NavModel;
   user: { name: string; roleLabel: string };
@@ -183,6 +201,7 @@ function Sidebar({
   collapsed: boolean;
   onToggle?: () => void;
   onClose?: () => void;
+  storeUrl: string;
 }) {
   return (
     <>
@@ -228,7 +247,7 @@ function Sidebar({
         ))}
         {onClose ? (
           <a
-            href="/"
+            href={storeUrl}
             target="_blank"
             rel="noopener"
             className="mt-2 flex min-h-10 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-ivory/85 hover:bg-ivory/10 sm:hidden"

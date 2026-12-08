@@ -15,6 +15,10 @@ const DAY = 60 * 60 * 24;
 export const auth = betterAuth({
   appName: "Ghusn",
   baseURL: process.env.BETTER_AUTH_URL ?? process.env.APP_URL,
+  // نطاق الإدارة (D-197): الدخول منه مقبول أياً كانت قيمة BETTER_AUTH_URL
+  trustedOrigins: [process.env.APP_URL, process.env.ADMIN_HOST && `https://${process.env.ADMIN_HOST.trim()}`].filter(
+    (o): o is string => Boolean(o),
+  ),
   database: prismaAdapter(prisma, { provider: "postgresql" }),
   // المعرّفات cuid() من قاعدة البيانات (D-61)
   advanced: { database: { generateId: false } },

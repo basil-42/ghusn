@@ -2,6 +2,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import createMiddleware from "next-intl/middleware";
 import { NextResponse, type NextRequest } from "next/server";
 import { routing } from "./i18n/routing";
+import { hostKind, isAdminOnlyPath, isSharedPath } from "./lib/hosts";
 import { pageSecurityHeaders } from "./lib/security-headers";
 
 const intl = createMiddleware(routing);
@@ -19,7 +20,36 @@ const under = (pathname: string, base: string) => pathname === base || pathname.
  * - كل الصفحات: رؤوس الحماية (D-110).
  */
 export default function proxy(request: NextRequest) {
+  const split = byHost(request);
+  if (split) return split;
+  // واجهات API كانت خارج هذا الملف قبل D-197 — تمر كما هي
+  if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
   return withSecurityHeaders(route(request));
+}
+
+/**
+ * نطاق الإدارة (D-197، lib/hosts.ts): على نطاق المتجر لا وجود للإدارة ونقطة البيع والدخول (404 بلا تحويل)؛
+ * على نطاق الإدارة: «/» ← لوحة الإدارة، وصفحات المتجر ← نطاق المتجر.
+ */
+function byHost(request: NextRequest): NextResponse | null {
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const kind = hostKind(host);
+  if (kind === "other") return null;
+  const { pathname, search } = request.nextUrl;
+  if (kind === "store") {
+    if (!isAdminOnlyPath(pathname)) return null;
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    // صفحة «غير موجودة» الخاصة بالمتجر (مسار لا يطابق شيئاً)
+    return withSecurityHeaders(NextResponse.rewrite(new URL("/__not-found", request.url)));
+  }
+  if (isAdminOnlyPath(pathname) || isSharedPath(pathname)) return null;
+  if (pathname === "/") {
+    // مطلق من النطاق العام — request.url قد يحمل العنوان الداخلي خلف الوكيل
+    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+    return NextResponse.redirect(`${proto}://${host}/admin`);
+  }
+  const store = (process.env.APP_URL ?? "").replace(/\/$/, "");
+  return store ? NextResponse.redirect(`${store}${pathname}${search}`) : null;
 }
 
 function route(request: NextRequest): NextResponse {
@@ -39,6 +69,6 @@ function withSecurityHeaders(res: NextResponse): NextResponse {
 }
 
 export const config = {
-  // كل شيء عدا الـ API والملفات الثابتة والوسائط وملفات لها امتداد (sw.js، الصور…)
-  matcher: ["/((?!api|_next|_vercel|media|brand|.*\\..*).*)"],
+  // كل شيء عدا الملفات الثابتة والوسائط وملفات لها امتداد (sw.js، الصور…). الـ API يمر لفصل النطاقات فقط (D-197)
+  matcher: ["/((?!_next|_vercel|media|brand|.*\\..*).*)"],
 };
