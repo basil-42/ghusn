@@ -2,6 +2,7 @@
 
 import { prisma } from "@ghusn/db";
 import { APIError } from "better-auth/api";
+import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import QRCode from "qrcode";
 import { z } from "zod";
@@ -112,4 +113,32 @@ export async function disableTwoFactor(_prev: DisableState, formData: FormData):
 /** «تذكّر هذا الجهاز» محفوظ في جدول Verification بقيمة معرّف المستخدم. */
 async function forgetTrustedDevices(userId: string) {
   await prisma.verification.deleteMany({ where: { identifier: { startsWith: "trust-device-" }, value: userId } });
+}
+
+export type DevicesState = { error?: string; success?: string };
+
+/** إخراج جهاز واحد من حسابها (D-200) — لا الجهاز الحالي (لذلك زر «خروج»). */
+export async function signOutDevice(_prev: DevicesState, formData: FormData): Promise<DevicesState> {
+  const { user, session } = await requireSession();
+  const id = String(formData.get("sessionId") ?? "");
+  if (!id || id === session.id) return { error: "لا يمكن إخراج هذا الجهاز من هنا — استخدمي «خروج»." };
+  const { count } = await prisma.session.deleteMany({ where: { id, userId: user.id } });
+  if (count === 0) return { error: "الجهاز خرج بالفعل." };
+  await recordAudit({ type: "SESSIONS_REVOKED", actorId: user.id, title: `إخراج جهاز · ${user.name}` });
+  revalidatePath("/admin/security");
+  return { success: "أُخرج الجهاز." };
+}
+
+/** إخراج كل الأجهزة الأخرى؛ هذا الجهاز يبقى. */
+export async function signOutOthers(_prev: DevicesState): Promise<DevicesState> {
+  const { user, session } = await requireSession();
+  const { count } = await prisma.session.deleteMany({ where: { userId: user.id, id: { not: session.id } } });
+  await recordAudit({
+    type: "SESSIONS_REVOKED",
+    actorId: user.id,
+    title: `إخراج كل الأجهزة الأخرى · ${user.name}`,
+    detail: `${count} جهاز`,
+  });
+  revalidatePath("/admin/security");
+  return { success: count ? `أُخرج ${count} جهاز.` : "لا أجهزة أخرى." };
 }

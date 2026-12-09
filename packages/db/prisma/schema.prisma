@@ -58,6 +58,8 @@ model User {
   banExpires          DateTime?
   // التحقق بخطوتين (D-198) — يُفعَّل بعد تأكيد أول رمز
   twoFactorEnabled    Boolean   @default(false)
+  // كلمة سر عيّنها المالك ← تغييرها إجباري عند أول دخول (D-200)
+  mustChangePassword  Boolean   @default(false)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 

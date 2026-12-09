@@ -74,7 +74,11 @@ export async function createUser(_prev: ActionState, formData: FormData): Promis
       },
       headers: await headers(),
     });
-    await prisma.user.update({ where: { phoneNumber }, data: { staffRoleId: chosen.staffRoleId } });
+    // كلمة السر من المالك ← تغيّرها المستخدمة عند أول دخول (D-200)
+    await prisma.user.update({
+      where: { phoneNumber },
+      data: { staffRoleId: chosen.staffRoleId, mustChangePassword: true },
+    });
   } catch (error) {
     return { error: apiErrorMessage(error) };
   }
@@ -87,7 +91,7 @@ export async function createUser(_prev: ActionState, formData: FormData): Promis
     href: "/admin/users",
   });
   revalidatePath("/admin/users");
-  return { success: `تمت إضافة ${parsed.data.name}.` };
+  return { success: `تمت إضافة ${parsed.data.name}. عند أول دخول تختار كلمة سر خاصة بها.` };
 }
 
 const userId = z.string().min(1);
@@ -157,6 +161,9 @@ export async function resetPassword(_prev: ActionState, formData: FormData): Pro
   try {
     const h = await headers();
     await auth.api.setUserPassword({ body: { userId: id.data, newPassword: newPassword.data }, headers: h });
+    if (id.data !== session.user.id) {
+      await prisma.user.update({ where: { id: id.data }, data: { mustChangePassword: true } });
+    }
     // كلمة سر جديدة ← إنهاء الجلسات القديمة على كل الأجهزة
     await auth.api.revokeUserSessions({ body: { userId: id.data }, headers: h });
   } catch (error) {
@@ -167,10 +174,10 @@ export async function resetPassword(_prev: ActionState, formData: FormData): Pro
     type: "USER_PASSWORD",
     actorId: session.user.id,
     title: `تغيير كلمة السر · ${target.name}`,
-    detail: "أُنهيت جلساته على كل الأجهزة",
+    detail: "أُنهيت جلساته على كل الأجهزة؛ تغيّرها عند أول دخول",
     href: "/admin/users",
   });
-  return { success: "تم تغيير كلمة السر." };
+  return { success: "تم تغيير كلمة السر. عند الدخول بها تُطلب كلمة سر جديدة خاصة بها." };
 }
 
 /**
@@ -193,6 +200,23 @@ export async function resetTwoFactor(formData: FormData): Promise<void> {
     actorId: session.user.id,
     title: `إلغاء التحقق بخطوتين · ${target.name}`,
     detail: "أُنهيت جلساتها؛ تُفعّله من جديد من «الأمان»",
+    href: "/admin/users",
+  });
+  revalidatePath("/admin/users");
+}
+
+/** إخراج مستخدمة من كل أجهزتها (D-200) — جوال ضاع أو جهاز مشترك؛ كلمة السر لا تتغير. */
+export async function signOutEverywhere(formData: FormData): Promise<void> {
+  const id = userId.parse(formData.get("userId"));
+  const { session, error } = await requireOtherUser(id);
+  if (error) return;
+  const { count } = await prisma.session.deleteMany({ where: { userId: id } });
+  const target = await userName(id);
+  await recordAudit({
+    type: "SESSIONS_REVOKED",
+    actorId: session.user.id,
+    title: `إخراج من كل الأجهزة · ${target.name}`,
+    detail: `${count} جهاز`,
     href: "/admin/users",
   });
   revalidatePath("/admin/users");
