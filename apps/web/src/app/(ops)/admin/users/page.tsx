@@ -5,7 +5,8 @@ import Link from "next/link";
 import { OWNER_LABEL } from "@/lib/auth/permissions";
 import { listRoles } from "@/lib/staff-roles";
 import { requirePermission } from "@/lib/auth/session";
-import { resetTwoFactor, setBanned, setRole } from "./actions";
+import { resetTwoFactor, setBanned, setRole, signOutEverywhere } from "./actions";
+import { formatRelative } from "@/lib/format";
 import { CreateUserForm, ResetPasswordForm } from "./forms";
 import { PageHeader } from "@/components/admin/page-header";
 
@@ -22,10 +23,18 @@ export default async function UsersPage() {
         staffRoleId: true,
         banned: true,
         twoFactorEnabled: true,
+        mustChangePassword: true,
       },
     }),
     listRoles(),
   ]);
+  // آخر دخول وعدد الأجهزة المفتوحة لكل مستخدمة (D-200)
+  const [lastLogins, openSessions] = await Promise.all([
+    prisma.auditEvent.groupBy({ by: ["actorId"], where: { type: "LOGIN" }, _max: { createdAt: true } }),
+    prisma.session.groupBy({ by: ["userId"], where: { expiresAt: { gt: new Date() } }, _count: { _all: true } }),
+  ]);
+  const lastLogin = new Map(lastLogins.map((l) => [l.actorId, l._max.createdAt]));
+  const devices = new Map(openSessions.map((s) => [s.userId, s._count._all]));
   // الأدوار المخصّصة (D-194): «OWNER» أو معرّف الدور
   const options = [
     { value: "OWNER", label: OWNER_LABEL, description: "كل الصلاحيات" },
@@ -68,8 +77,21 @@ export default async function UsersPage() {
                   <p dir="ltr" className="text-end text-sm tabular-nums text-sage">
                     {u.phoneNumber ?? "—"}
                   </p>
+                  <p className="text-xs text-muted-foreground">
+                    {(() => {
+                      const at = lastLogin.get(u.id);
+                      return at ? `آخر دخول ${formatRelative(at)}` : "لم تدخل بعد";
+                    })()}
+                    {" · "}
+                    {devices.get(u.id) ?? 0} جهاز مفتوح
+                  </p>
                 </div>
                 <span className="flex flex-wrap items-center gap-2">
+                  {u.mustChangePassword ? (
+                    <span className="rounded-full bg-gold/15 px-3 py-1 text-sm font-semibold text-warning">
+                      تنتظر تغيير كلمة السر
+                    </span>
+                  ) : null}
                   {u.twoFactorEnabled ? (
                     <span className="flex items-center gap-1 rounded-full bg-sage/15 px-3 py-1 text-sm font-semibold text-forest">
                       <ShieldCheck aria-hidden className="size-4" /> تحقق بخطوتين
@@ -113,6 +135,20 @@ export default async function UsersPage() {
                   </form>
                 </div>
               )}
+              {!isSelf && (devices.get(u.id) ?? 0) > 0 ? (
+                <form
+                  action={signOutEverywhere}
+                  className="flex flex-wrap items-center gap-3 border-t border-line pt-3 text-sm"
+                >
+                  <input type="hidden" name="userId" value={u.id} />
+                  <span className="min-w-0 flex-1 text-muted-foreground">
+                    جوال ضاع أو جهاز مشترك؟ أخرجيها من كل الأجهزة — تدخل من جديد بنفس كلمة السر.
+                  </span>
+                  <Button type="submit" variant="outline" size="sm">
+                    إخراج من كل الأجهزة
+                  </Button>
+                </form>
+              ) : null}
               {!isSelf && u.twoFactorEnabled ? (
                 <form
                   action={resetTwoFactor}

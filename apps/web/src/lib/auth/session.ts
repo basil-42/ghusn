@@ -22,9 +22,14 @@ export const getSession = cache(async () => {
   return session;
 });
 
+/** صفحة تغيير كلمة السر الإجباري (D-200) — لا تُفتح غيرها حتى تُغيَّر. */
+export const CHANGE_PASSWORD_PATH = "/login/password";
+
 export async function requireSession() {
   const session = await getSession();
   if (!session) redirect("/login");
+  // كلمة سر عيّنها المالك: لا شيء قبل اختيار كلمة سر خاصة (D-200)
+  if (session.user.mustChangePassword) redirect(CHANGE_PASSWORD_PATH);
   return session;
 }
 

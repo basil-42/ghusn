@@ -34,7 +34,8 @@ export type AuditType =
   | "TWO_FACTOR_ENABLED"
   | "TWO_FACTOR_DISABLED"
   | "TWO_FACTOR_CODES"
-  | "TWO_FACTOR_RESET";
+  | "TWO_FACTOR_RESET"
+  | "SESSIONS_REVOKED";
 
 /** الأنواع الحساسة دائماً (تظهر في «تستحق انتباهك»). */
 const SENSITIVE: ReadonlySet<AuditType> = new Set([

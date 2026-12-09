@@ -9,6 +9,10 @@ import { getSession } from "./session";
 export async function apiSession(permissions?: Parameters<typeof roleCan>[1]) {
   const session = await getSession();
   if (!session) return { error: NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 }) } as const;
+  // كلمة سر عيّنها المالك ولم تُغيَّر بعد (D-200)
+  if (session.user.mustChangePassword) {
+    return { error: NextResponse.json({ error: "PASSWORD_CHANGE_REQUIRED" }, { status: 403 }) } as const;
+  }
   if (permissions && !roleCan(session.user.role, permissions)) {
     return { error: NextResponse.json({ error: "FORBIDDEN" }, { status: 403 }) } as const;
   }
