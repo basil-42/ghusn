@@ -1,7 +1,10 @@
 "use client";
 
 import { useActionToast, withToast } from "@/components/ui/toast";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { Ellipsis, Plus } from "lucide-react";
+import Link from "next/link";
+import { FormSheet } from "@/components/admin/form-sheet";
 import { OVER_BALANCE, exceedsAvailable } from "@/lib/wallet-hint";
 import type { WalletPick } from "@/lib/wallets";
 import type { SafeStatus } from "@/lib/shifts";
@@ -19,6 +22,16 @@ import {
 } from "./actions";
 
 type Option = { value: string; label: string };
+
+/** يستدعي onDone مرة واحدة لكل نجاح جديد — لا عند إعادة فتح النافذة على حالة نجاح سابقة. */
+function useDoneOnSuccess(state: FormState, onDone?: () => void) {
+  const handled = useRef(state);
+  useEffect(() => {
+    if (state === handled.current) return;
+    handled.current = state;
+    if (state.success) onDone?.();
+  }, [state, onDone]);
+}
 
 function Messages({ state }: { state: FormState }) {
   return <>{state.error ? <Alert variant="destructive">{state.error}</Alert> : null}</>;
@@ -101,6 +114,7 @@ export function PaymentForm({
   allowOutside,
   currencies,
   today,
+  onDone,
 }: {
   supplierId: string;
   supplierCurrency: string;
@@ -110,9 +124,12 @@ export function PaymentForm({
   allowOutside: boolean;
   currencies: string[];
   today: string;
+  /** يُستدعى بعد نجاح التسجيل (إغلاق النافذة) */
+  onDone?: () => void;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(recordPaymentAction, {});
   useActionToast(state);
+  useDoneOnSuccess(state, onDone);
   const [walletId, setWalletId] = useState(
     wallets.find((w) => w.currency === supplierCurrency)?.value ?? wallets[0]?.value ?? "",
   );
@@ -231,6 +248,7 @@ export function VoidEntryForm({ supplierId, entryId }: { supplierId: string; ent
 export function EditSupplierForm({
   supplier,
   countries,
+  onDone,
 }: {
   supplier: {
     id: string;
@@ -241,9 +259,11 @@ export function EditSupplierForm({
     isActive: boolean;
   };
   countries: Option[];
+  onDone?: () => void;
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateSupplierAction, {});
   useActionToast(state);
+  useDoneOnSuccess(state, onDone);
   return (
     <form action={action} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="flex flex-col gap-3 sm:col-span-2">
@@ -277,5 +297,83 @@ export function EditSupplierForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** زر «تسجيل دفعة» يفتح النموذج في نافذة (D-205). */
+export function PaymentSheet(props: Omit<Parameters<typeof PaymentForm>[0], "onDone"> & { supplierName: string }) {
+  const [open, setOpen] = useState(false);
+  const { supplierName, ...form } = props;
+  return (
+    <>
+      <Button type="button" onClick={() => setOpen(true)}>
+        <Plus aria-hidden /> تسجيل دفعة
+      </Button>
+      <FormSheet open={open} onClose={() => setOpen(false)} title={`تسجيل دفعة — ${supplierName}`} wide>
+        <PaymentForm {...form} onDone={() => setOpen(false)} />
+      </FormSheet>
+    </>
+  );
+}
+
+/** قائمة ⋯ في رأس صفحة المورد: تعديل بياناته (نافذة) وكل شحناته (D-205). */
+export function SupplierMenu({
+  shipmentsHref,
+  edit,
+}: {
+  shipmentsHref: string;
+  edit: Parameters<typeof EditSupplierForm>[0] | null;
+}) {
+  const [menu, setMenu] = useState(false);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <Button
+        type="button"
+        variant="outline"
+        aria-label="المزيد"
+        aria-expanded={menu}
+        onClick={() => setMenu((v) => !v)}
+        className="w-full"
+      >
+        <Ellipsis aria-hidden />
+      </Button>
+      {menu ? (
+        <>
+          <button
+            type="button"
+            aria-hidden
+            tabIndex={-1}
+            className="fixed inset-0 z-10 cursor-default"
+            onClick={() => setMenu(false)}
+          />
+          <div className="absolute end-0 top-full z-20 mt-2 flex min-w-52 flex-col rounded-2xl border border-border bg-card p-1.5 shadow-lg">
+            {edit ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false);
+                  setOpen(true);
+                }}
+                className="flex min-h-11 items-center rounded-xl px-3 text-start text-sm font-semibold hover:bg-muted"
+              >
+                تعديل بيانات المورد
+              </button>
+            ) : null}
+            <Link
+              href={shipmentsHref}
+              className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold hover:bg-muted"
+            >
+              كل شحنات المورد
+            </Link>
+          </div>
+        </>
+      ) : null}
+      {edit ? (
+        <FormSheet open={open} onClose={() => setOpen(false)} title="بيانات المورد" wide>
+          <EditSupplierForm {...edit} onDone={() => setOpen(false)} />
+        </FormSheet>
+      ) : null}
+    </div>
   );
 }
