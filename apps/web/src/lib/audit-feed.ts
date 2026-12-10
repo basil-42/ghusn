@@ -682,7 +682,10 @@ export async function auditFeed(f: FeedFilter): Promise<FeedItem[]> {
               id: `ae:${e.id}`,
               at: e.createdAt,
               category:
-                e.type === "PRODUCT_UPDATED" || e.type === "PRODUCT_ARCHIVED" || e.type === "CATEGORY_UPDATED"
+                e.type === "PRODUCT_UPDATED" ||
+                e.type === "PRODUCT_ARCHIVED" ||
+                e.type === "PRODUCT_RESTORED" ||
+                e.type === "CATEGORY_UPDATED"
                   ? "prices"
                   : "users",
               kind: e.type,
@@ -701,7 +704,10 @@ export async function auditFeed(f: FeedFilter): Promise<FeedItem[]> {
     tasks.push(
       prisma.auditEvent
         .findMany({
-          where: { createdAt: range, type: { in: ["PRODUCT_UPDATED", "PRODUCT_ARCHIVED", "CATEGORY_UPDATED"] } },
+          where: {
+            createdAt: range,
+            type: { in: ["PRODUCT_UPDATED", "PRODUCT_ARCHIVED", "PRODUCT_RESTORED", "CATEGORY_UPDATED"] },
+          },
           take: TAKE,
           include: { actor: { select: { name: true } } },
         })

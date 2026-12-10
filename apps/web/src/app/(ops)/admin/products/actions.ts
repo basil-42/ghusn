@@ -1,6 +1,7 @@
 "use server";
 
 import { checkBarcode, isInternalBarcode } from "@ghusn/core";
+import { prisma } from "@ghusn/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { changesLine, diffFields, recordAudit } from "@/lib/audit";
@@ -8,6 +9,7 @@ import {
   CatalogError,
   PRODUCT_FIELD_LABELS,
   archiveProduct,
+  restoreProduct,
   createProduct,
   productAuditSnapshot,
   productInput,
@@ -89,6 +91,25 @@ export async function archiveProductAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/products");
   await flash("أُرشف المنتج — يبقى في السجلات والتقارير.");
   redirect("/admin/products");
+}
+
+/** استرجاع منتج مؤرشف (D-201) — بصلاحية الأرشفة نفسها. */
+export async function restoreProductAction(_prev: { error?: string }, formData: FormData): Promise<{ error?: string }> {
+  const session = await requirePermission({ product: ["delete"] });
+  const id = String(formData.get("productId") ?? "");
+  const show = formData.get("showInStore") === "on";
+  const product = id ? await prisma.product.findUnique({ where: { id }, select: { nameAr: true } }) : null;
+  if (!product || !(await restoreProduct(id, show))) return { error: "المنتج غير مؤرشف أو غير موجود." };
+  await recordAudit({
+    type: "PRODUCT_RESTORED",
+    actorId: session.user.id,
+    title: `استرجاع منتج · ${product.nameAr}`,
+    detail: show ? "ظاهر في المتجر" : "مخفي من المتجر",
+    href: `/admin/products/${id}`,
+  });
+  revalidatePath("/admin/products");
+  await flash(`استُرجع «${product.nameAr}».`);
+  redirect(`/admin/products/${id}`);
 }
 
 export type BarcodeCheckResult =
