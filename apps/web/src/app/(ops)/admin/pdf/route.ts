@@ -1,6 +1,6 @@
 import { shopDay } from "@ghusn/core";
 import { recordAudit } from "@/lib/audit";
-import { getSession } from "@/lib/auth/session";
+import { routeSession } from "@/lib/auth/session";
 import { PdfForbidden, PdfUnavailable, internalUrl, renderPdf } from "@/lib/pdf";
 
 /** صفحات التقارير وكشف حساب المورد (D-204) التي تُنزَّل PDF (تحمل رأس الطباعة وتنسيق A4). */
@@ -12,7 +12,7 @@ const ALLOWED = /^\/admin\/(reports(\/[a-z]+(\/[A-Za-z0-9_-]+)?)?|suppliers\/[A-
  * 503 فيرجع الزر لطباعة المتصفح.
  */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await routeSession();
   if (!session) return new Response("Unauthorized", { status: 401 });
   const target = new URL(request.url).searchParams.get("path") ?? "";
   let parsed: URL;

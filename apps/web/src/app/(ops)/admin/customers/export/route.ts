@@ -1,13 +1,13 @@
 import { CUSTOMER_SEGMENT_LABELS, formatPhone, shopDay } from "@ghusn/core";
 import { roleCan } from "@/lib/auth/permissions";
-import { getSession } from "@/lib/auth/session";
+import { routeSession } from "@/lib/auth/session";
 import { customerDirectory, filterDirectory, parseDirectoryQuery } from "@/lib/customers";
 
 const cell = (v: string | number | null | undefined) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 /** تصدير العملاء CSV (يفتح في Excel بالعربية) — بنفس بحث الصفحة وفلترها، للمالك والمديرة (D-115). */
 export async function GET(request: Request) {
-  const session = await getSession();
+  const session = await routeSession();
   if (!session || !roleCan(session.user.role, { customer: ["value"] }))
     return new Response("Not found", { status: 404 });
   const url = new URL(request.url);

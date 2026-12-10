@@ -1,7 +1,7 @@
 import { shopDay } from "@ghusn/core";
 import { recordAudit } from "@/lib/audit";
 import { roleCan } from "@/lib/auth/permissions";
-import { getSession } from "@/lib/auth/session";
+import { routeSession } from "@/lib/auth/session";
 import {
   INSIGHT_TABS,
   abcSheets,
@@ -47,7 +47,7 @@ const KINDS: Record<string, { label: string; permission: Permissions }> = {
 export async function GET(request: Request, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   const def = KINDS[kind];
-  const session = await getSession();
+  const session = await routeSession();
   if (!def || !session || !roleCan(session.user.role, def.permission))
     return new Response("Not found", { status: 404 });
   const url = new URL(request.url);

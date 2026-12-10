@@ -1001,12 +1001,13 @@ export async function purgeOldHolds(now = new Date()): Promise<number> {
   });
   if (!old.length) return 0;
   const ids = old.map((o) => o.id);
-  await prisma.$transaction([
-    prisma.orderLine.deleteMany({ where: { orderId: { in: ids } } }),
-    prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids } } }),
+  const [, , deleted] = await prisma.$transaction([
+    // كل حذف مشروط بأن الطلب ما زال «محاولة»: طلب أكمله عميله لحظة الحذف يبقى كاملاً بأسطره وسجله
+    prisma.orderLine.deleteMany({ where: { orderId: { in: ids }, order: { status: "HOLD" } } }),
+    prisma.orderStatusHistory.deleteMany({ where: { orderId: { in: ids }, order: { status: "HOLD" } } }),
     prisma.order.deleteMany({ where: { id: { in: ids }, status: "HOLD" } }),
   ]);
-  return ids.length;
+  return deleted.count;
 }
 
 /**

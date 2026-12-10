@@ -1,10 +1,10 @@
 import { roleCan } from "@/lib/auth/permissions";
-import { getSession } from "@/lib/auth/session";
+import { routeSession } from "@/lib/auth/session";
 import { buildImportTemplate } from "@/lib/shipment-import";
 
 /** تنزيل قالب Excel لاستيراد بنود الشحنة (D-85). */
 export async function GET() {
-  const session = await getSession();
+  const session = await routeSession();
   if (!session || !roleCan(session.user.role, { shipment: ["update"] })) {
     return new Response("Not found", { status: 404 });
   }

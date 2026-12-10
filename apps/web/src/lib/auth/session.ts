@@ -22,6 +22,16 @@ export const getSession = cache(async () => {
   return session;
 });
 
+/**
+ * الجلسة لروابط التحميل (Route Handlers: تصدير، مرفقات، PDF): مثل getSession لكن حساب كلمة سره مؤقتة
+ * لا يُعدّ مسجّلاً حتى يغيّرها (D-200) — كما تفعل requireSession للصفحات وapiSession لواجهات API.
+ */
+export async function routeSession() {
+  const session = await getSession();
+  if (!session || session.user.mustChangePassword) return null;
+  return session;
+}
+
 /** صفحة تغيير كلمة السر الإجباري (D-200) — لا تُفتح غيرها حتى تُغيَّر. */
 export const CHANGE_PASSWORD_PATH = "/login/password";
 

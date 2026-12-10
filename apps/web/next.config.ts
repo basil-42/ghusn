@@ -21,7 +21,8 @@ const nextConfig: NextConfig = {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
   transpilePackages: ["@ghusn/db", "@ghusn/core"],
-  serverExternalPackages: ["@prisma/client", "sharp", "pg-boss", "playwright-core"],
+  // exceljs خارج الحزمة: unzipper (داخلها) يطلب @aws-sdk/client-s3 اختيارياً عند الحاجة فقط
+  serverExternalPackages: ["@prisma/client", "sharp", "pg-boss", "playwright-core", "exceljs"],
   experimental: {
     // صورة واحدة لكل طلب (تُصغَّر في المتصفح أولاً)؛ الحد الأعلى 10MB + هامش multipart
     serverActions: { bodySizeLimit: "11mb" },
