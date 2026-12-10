@@ -202,7 +202,6 @@ async function add(ownerId: string) {
     marker.shipmentIds.push(shipmentId);
     await updateShipmentDetails(shipmentId, {
       purchasedAt,
-      dueDate: null,
       origin: key,
       notes: "شحنة تجريبية",
     });

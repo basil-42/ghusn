@@ -296,7 +296,6 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
           id={s.id}
           isDraft={s.status === "DRAFT"}
           purchasedAt={shopDay(s.purchasedAt)}
-          dueDate={s.dueDate ? shopDay(s.dueDate) : ""}
           origin={s.origin}
           notes={s.notes ?? ""}
           today={today}

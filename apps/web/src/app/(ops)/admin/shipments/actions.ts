@@ -55,16 +55,6 @@ export async function createShipmentAction(_prev: FormState, formData: FormData)
   redirect(`/admin/shipments/${id}`);
 }
 
-const optionalDate = z
-  .string()
-  .optional()
-  .transform((v, ctx) => {
-    if (!v) return null;
-    const at = shopMomentForDate(v, new Date(8.64e15)); // يسمح بالمستقبل (الاستحقاق)
-    if (!at) ctx.addIssue({ code: "custom", message: "تاريخ غير صحيح." });
-    return at;
-  });
-
 const detailsSchema = z.object({
   id: z.string().min(1),
   purchasedAt: z
@@ -76,7 +66,6 @@ const detailsSchema = z.object({
       if (!at) ctx.addIssue({ code: "custom", message: "تاريخ الشراء غير صحيح أو في المستقبل." });
       return at;
     }),
-  dueDate: optionalDate,
   origin: z.enum(Object.keys(COUNTRIES) as [string, ...string[]]),
   notes: z
     .string()

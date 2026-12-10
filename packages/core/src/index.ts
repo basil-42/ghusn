@@ -11,6 +11,7 @@ export * from "./barcode";
 export * from "./search";
 export * from "./catalog";
 export * from "./supplier-ledger";
+export * from "./supplier-statement";
 export * from "./shipment";
 export * from "./receiving";
 export * from "./adjustment";

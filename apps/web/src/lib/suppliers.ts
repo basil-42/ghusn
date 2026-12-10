@@ -1,4 +1,13 @@
-import { dec, replaySupplierLedger, roundMoney, toLatinDigits, toUsdExact, type Decimal } from "@ghusn/core";
+import {
+  allocateSupplierPayments,
+  dec,
+  replaySupplierLedger,
+  roundMoney,
+  supplierStatement,
+  toLatinDigits,
+  toUsdExact,
+  type Decimal,
+} from "@ghusn/core";
 import { prisma, type SupplierEntryKind } from "@ghusn/db";
 import { z } from "zod";
 import { getRateAt } from "./exchange-rates";
@@ -48,6 +57,7 @@ function loadEntries(supplierId: string) {
       wallet: { select: { name: true } },
       createdBy: { select: { name: true } },
       voidedBy: { select: { name: true } },
+      shipment: { select: { id: true, number: true, _count: { select: { lines: true } } } },
     },
   });
 }
@@ -77,7 +87,7 @@ export async function listSuppliers() {
       entries: {
         where: { voidedAt: null },
         orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }],
-        select: { id: true, kind: true, amount: true, rateUsed: true, paidAmount: true, paidRate: true, dueDate: true },
+        select: { id: true, kind: true, amount: true, rateUsed: true, paidAmount: true, paidRate: true },
       },
     },
   });
@@ -95,7 +105,15 @@ export async function listSuppliers() {
   });
 }
 
-export async function getSupplierStatement(id: string) {
+/**
+ * كشف حساب المورد لفترة (D-204): رصيد أول الفترة، الحركات من الأقدم مع الرصيد بعد كل منها، المجاميع،
+ * والرصيد الختامي. الشحنات التي عليها متبقٍ تُحسب من كل الحساب (الدفعات على الأقدم أولاً)، لا من الفترة.
+ */
+export async function getSupplierStatement(
+  id: string,
+  range: { start: Date | null; end: Date | null } = { start: null, end: null },
+  includeVoided = false,
+) {
   const supplier = await prisma.supplier.findFirst({
     where: { id, deletedAt: null },
     include: { currency: { select: { code: true, symbol: true, decimals: true, nameAr: true } } },
@@ -103,6 +121,12 @@ export async function getSupplierStatement(id: string) {
   if (!supplier) return null;
   const entries = await loadEntries(id);
   const { result, byId } = replay(entries);
+  const statement = supplierStatement(
+    entries.map((e) => ({ ...e, voided: e.voidedAt !== null })),
+    range,
+    includeVoided,
+  );
+  const allocation = allocateSupplierPayments(entries.filter((e) => !e.voidedAt));
 
   return {
     supplier: {
@@ -118,30 +142,47 @@ export async function getSupplierStatement(id: string) {
     balance: result.balance.toString(),
     balanceUsd: result.balanceUsd.toString(),
     realizedFxUsd: result.realizedFxUsd.toString(),
-    // الكشف: الأحدث أولاً، مع الرصيد بعد كل حركة
-    lines: entries
-      .map((e) => {
-        const line = byId.get(e.id);
-        return {
-          id: e.id,
-          kind: e.kind,
-          occurredAt: e.occurredAt,
-          amount: e.amount.toString(),
-          amountUsd: e.amountUsd.toString(),
-          // دفعة بلا محفظة = دُفعت من خارج المحل (D-143)
-          walletName: e.wallet?.name ?? (e.kind === "PAYMENT" ? "خارج المحل" : null),
-          paidAmount: e.paidAmount?.toString() ?? null,
-          paidCurrencyCode: e.paidCurrencyCode,
-          reference: e.reference,
-          note: e.note,
-          dueDate: e.dueDate,
-          createdBy: e.createdBy?.name ?? null,
-          voided: e.voidedAt ? { at: e.voidedAt, by: e.voidedBy?.name ?? null, reason: e.voidReason } : null,
-          balance: line?.balance.toString() ?? null,
-          realizedFxUsd: line && !line.realizedFxUsd.isZero() ? line.realizedFxUsd.toString() : null,
-        };
-      })
-      .reverse(),
+    opening: statement.opening.toString(),
+    closing: statement.closing.toString(),
+    debitTotal: statement.debitTotal.toString(),
+    creditTotal: statement.creditTotal.toString(),
+    debitCount: statement.debitCount,
+    creditCount: statement.creditCount,
+    // ما بقي على كل دين (رصيد افتتاحي أو شحنة) بعد توزيع الدفعات على الأقدم أولاً
+    openDebts: allocation.debts
+      .filter((d) => d.remaining.gt(0))
+      .map((d) => ({
+        id: d.entry.id,
+        kind: d.entry.kind,
+        occurredAt: d.entry.occurredAt,
+        shipment: d.entry.shipment ? { id: d.entry.shipment.id, number: d.entry.shipment.number } : null,
+        remaining: d.remaining.toString(),
+      })),
+    unappliedCredit: allocation.unappliedCredit.toString(),
+    // الكشف: من الأقدم للأحدث، مع الرصيد بعد كل حركة
+    lines: statement.lines.map(({ entry: e, debit, credit, balance }) => {
+      const line = byId.get(e.id);
+      return {
+        id: e.id,
+        kind: e.kind,
+        occurredAt: e.occurredAt,
+        debit: debit?.toString() ?? null,
+        credit: credit?.toString() ?? null,
+        // دفعة بلا محفظة = دُفعت من خارج المحل (D-143)
+        walletName: e.wallet?.name ?? (e.kind === "PAYMENT" ? "خارج المحل" : null),
+        paidAmount: e.paidAmount?.toString() ?? null,
+        paidCurrencyCode: e.paidCurrencyCode,
+        reference: e.reference,
+        note: e.note,
+        shipment: e.shipment
+          ? { id: e.shipment.id, number: e.shipment.number, lineCount: e.shipment._count.lines }
+          : null,
+        createdBy: e.createdBy?.name ?? null,
+        voided: e.voidedAt ? { at: e.voidedAt, by: e.voidedBy?.name ?? null, reason: e.voidReason } : null,
+        balance: balance?.toString() ?? null,
+        realizedFxUsd: line && !line.realizedFxUsd.isZero() ? line.realizedFxUsd.toString() : null,
+      };
+    }),
   };
 }
 

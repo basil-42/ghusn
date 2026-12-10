@@ -5,7 +5,7 @@ import { isSellingRateStale } from "./exchange-rates";
 import { countPriceReview } from "./pricing";
 import { countPendingReturnRequests } from "./returns";
 import { countSalesToReview } from "./sales";
-import { listDueSoon } from "./shipments";
+import { countArrivedShipments } from "./shipments";
 import { countMissingEnglish } from "./options";
 import { countPendingFor } from "./stock-adjustments";
 
@@ -36,7 +36,7 @@ export async function navCounts(user: { id: string; role?: string | null }): Pro
     can({ saleReturn: ["approveLate"] }) ? countPendingReturnRequests() : 0,
     can({ price: ["approve"] }) ? cachedPriceReview() : 0,
     can({ stock: ["approve"] }) ? countPendingFor({ id: user.id, role: user.role }) : 0,
-    can({ supplier: ["read"] }) ? listDueSoon(7) : [],
+    can({ shipment: ["receive"] }) ? countArrivedShipments() : 0,
     can({ exchangeRate: ["update"] }) ? isSellingRateStale(new Date()) : false,
     can({ product: ["update"] }) ? countMissingEnglish() : 0,
   ]);
@@ -52,9 +52,9 @@ export async function navCounts(user: { id: string; role?: string | null }): Pro
   put("/admin/options", optionsEn);
   put("/admin/pricing", pricing);
   put("stock", adjustments);
-  const overdue = due.some((d) => d.overdue);
-  put("purchasing", due.length, overdue);
-  put("/admin/suppliers", due.length, overdue);
+  // شحنات وصلت ولم تُستلم (D-204)
+  put("purchasing", due);
+  put("/admin/shipments", due);
   if (rateStale) counts.rates = { n: 1, urgent: true, flag: true };
   return counts;
 }

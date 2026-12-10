@@ -31,7 +31,7 @@ import { countPriceReview } from "@/lib/pricing";
 import { countPendingReturnRequests } from "@/lib/returns";
 import { countSalesToReview } from "@/lib/sales";
 import { getOpenShift, listLargeShortages, shiftSummary } from "@/lib/shifts";
-import { listDueSoon } from "@/lib/shipments";
+import { countArrivedShipments } from "@/lib/shipments";
 import { countPendingFor } from "@/lib/stock-adjustments";
 import { countLossItems } from "@/lib/stock";
 import { activeCount } from "@/lib/stock-counts";
@@ -160,9 +160,9 @@ async function OwnerHome({ user, can, period }: { user: User; can: Can; period: 
     // المنصرفات لمن يرى التقارير (D-137)
     can({ report: ["read"] }) ? periodSpending(range, now) : null,
   ]);
-  const [due, priceReview, salesReview, shortages, adjustments, rateStale, returnRequests, lossItems] =
+  const [arrived, priceReview, salesReview, shortages, adjustments, rateStale, returnRequests, lossItems] =
     await Promise.all([
-      can({ supplier: ["read"] }) ? listDueSoon(7) : [],
+      can({ shipment: ["receive"] }) ? countArrivedShipments() : 0,
       can({ price: ["approve"] }) ? countPriceReview() : 0,
       countSalesToReview(),
       can({ report: ["read"] }) ? listLargeShortages() : [],
@@ -190,10 +190,10 @@ async function OwnerHome({ user, can, period }: { user: User; can: Can; period: 
       text: `${returnRequests} مرتجع بعد المدة للاعتماد`,
       urgent: true,
     },
-    due.length && {
-      href: "/admin/suppliers",
-      text: `${due.length} دفعة لمورد خلال 7 أيام`,
-      urgent: due.some((d) => d.overdue),
+    arrived && {
+      href: "/admin/shipments?status=ARRIVED",
+      text: `${arrived} شحنة وصلت ولم تُستلم`,
+      urgent: false,
     },
   ].filter(Boolean) as { href: string; text: string; urgent: boolean }[];
 

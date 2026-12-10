@@ -13,7 +13,13 @@ const MIN_CHARS = 2;
  * ويضيف `go=1`: الخادم يفتح المنتج مباشرة إن كان النص باركوداً مسجّلاً — وهو ما يفعله قارئ الباركود
  * (يكتب الأرقام بسرعة ثم Enter، فلا ينطلق البحث الفوري في منتصف المسح). الكتابة اليدوية بلا Enter تبحث فقط.
  */
-export function LiveSearch({ initial }: { initial: string }) {
+export function LiveSearch({
+  initial,
+  placeholder = "ابحثي بالاسم أو الباركود أو SKU",
+}: {
+  initial: string;
+  placeholder?: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [value, setValue] = useState(initial);
@@ -69,7 +75,7 @@ export function LiveSearch({ initial }: { initial: string }) {
           if (timer.current) clearTimeout(timer.current);
           go(value.trim(), true);
         }}
-        placeholder="ابحثي بالاسم أو الباركود أو SKU"
+        placeholder={placeholder}
         aria-label="بحث"
         aria-busy={pending || undefined}
         autoComplete="off"
