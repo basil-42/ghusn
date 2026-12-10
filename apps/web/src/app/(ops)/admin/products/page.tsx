@@ -1,5 +1,5 @@
 import { prisma } from "@ghusn/db";
-import { variantLabel } from "@ghusn/core";
+import { matchRanges, searchTerms, variantLabel } from "@ghusn/core";
 import { Package, Plus, Search } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -7,7 +7,6 @@ import Link from "next/link";
 import { EmptyState } from "@/components/admin/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
@@ -19,6 +18,7 @@ import {
   listProducts,
   productReadiness,
   productStatusCounts,
+  suggestProductNames,
   type ProductSort,
   type ProductStatusFilter,
 } from "@/lib/catalog";
@@ -30,6 +30,8 @@ import { redirect } from "next/navigation";
 import { findBarcodeOwner, findSharedBarcode } from "@/lib/barcode-lookup";
 import { cleanScan } from "@/lib/scanner-input";
 import { ProductSearchScan } from "./search-scan";
+import { LiveSearch } from "./live-search";
+import { Highlight } from "@/components/admin/highlight";
 
 export const metadata: Metadata = { title: "المنتجات | غصن" };
 
@@ -41,6 +43,7 @@ type SearchParams = Promise<{
   status?: string;
   sort?: string;
   view?: string;
+  go?: string;
 }>;
 
 const STATUS_LABELS: Record<ProductStatusFilter, string> = {
@@ -76,7 +79,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   // قارئ الباركود في البحث (D-179): باركود مسجّل يفتح منتجه مباشرة (والمكرر بين ألوان يفتح منتجه)
   const code = cleanScan(q);
   const looksLikeBarcode = /^[A-Za-z0-9-]{4,32}$/.test(code);
-  if (looksLikeBarcode) {
+  // يفتح المنتج فقط بعد Enter (قارئ الباركود يضغطه وحده) — البحث الفوري أثناء الكتابة لا يقفز لصفحة (D-202)
+  if (looksLikeBarcode && (await searchParams).go === "1") {
     const [owner, shared] = await Promise.all([findBarcodeOwner(code), findSharedBarcode(code)]);
     const target = owner?.productId ?? shared?.productId;
     if (target) redirect(`/admin/products/${target}`);
@@ -87,6 +91,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     listProducts({ q, categoryId: category || undefined, status, sort, archived, page }),
     productStatusCounts({ q, categoryId: category || undefined }),
   ]);
+  const terms = searchTerms(q);
+  // «هل تقصدين؟» (D-202): فقط حين لا نتيجة لبحث نصي
+  const suggestions = items.length === 0 && q && !/^\d+$/.test(code) ? await suggestProductNames(q) : [];
   const canCreate = roleCan(session.user.role, { product: ["create"] });
   const canRestore = roleCan(session.user.role, { product: ["delete"] });
   const canSeeStock = roleCan(session.user.role, { stock: ["read"] });
@@ -155,15 +162,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
         ))}
       </nav>
 
-      <form className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_12rem_12rem_auto]" role="search">
+      <form className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_12rem_12rem]" role="search">
         <div className="col-span-2 flex gap-2 sm:col-span-1">
-          <Input
-            name="q"
-            defaultValue={q}
-            placeholder="ابحثي بالاسم أو الباركود أو SKU"
-            aria-label="بحث"
-            className="min-w-0 flex-1"
-          />
+          <LiveSearch initial={q} />
           <ProductSearchScan canCreate={canCreate} />
         </div>
         {status ? <input type="hidden" name="status" value={status} /> : null}
@@ -187,9 +188,6 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
             ))}
           </AutoSubmitSelect>
         )}
-        <Button type="submit" variant="outline" className="col-span-2 sm:col-span-1">
-          <Search aria-hidden /> بحث
-        </Button>
       </form>
 
       {archived ? null : (
@@ -213,6 +211,31 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           })}
         </div>
       )}
+
+      {suggestions.length ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border border-gold/60 bg-gold/10 px-4 py-3">
+          <span>
+            لا نتائج لـ «{q}». هل تقصدين:{" "}
+            <Link href={`/admin/products/${suggestions[0]!.id}`} className="font-bold underline underline-offset-4">
+              {suggestions[0]!.name}
+            </Link>
+            ؟
+          </span>
+          {suggestions.length > 1 ? (
+            <span className="text-sm text-muted-foreground">
+              وأيضاً:{" "}
+              {suggestions.slice(1).map((sg, i) => (
+                <span key={sg.id}>
+                  {i ? "، " : ""}
+                  <Link href={`/admin/products/${sg.id}`} className="underline underline-offset-4">
+                    {sg.name}
+                  </Link>
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {items.length === 0 ? (
         archived ? (
@@ -274,7 +297,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate font-bold">{p.nameAr}</p>
+                        <p className="truncate font-bold">
+                          <Highlight text={p.nameAr} ranges={matchRanges(p.nameAr, terms)} />
+                        </p>
                         <p className="text-sm text-muted-foreground">{p.category.nameAr}</p>
                       </div>
                       {p.type === "STOCK" ? (

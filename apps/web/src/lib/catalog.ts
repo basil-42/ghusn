@@ -5,6 +5,7 @@ import {
   cleanOptions,
   formatSku,
   internalBarcode,
+  normalizeArabic,
   priceRange,
   productStockState,
   searchTerms,
@@ -803,4 +804,19 @@ export async function restoreProduct(id: string, showInStore: boolean): Promise<
 /** أرشفة (حذف منطقي) — يختفي من القوائم ويبقى في السجلات. */
 export async function archiveProduct(id: string): Promise<void> {
   await prisma.product.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date(), isActive: false } });
+}
+
+/**
+ * «هل تقصدين؟» (D-202): أقرب 3 أسماء منتجات نشطة لبحث بلا نتيجة، بتشابه الحروف (pg_trgm) على نص البحث
+ * الموحّد (عربي وإنجليزي بعد توحيد الحروف) — «بابيا» ← «لوشن بابايا».
+ */
+export async function suggestProductNames(q: string): Promise<{ id: string; name: string }[]> {
+  const term = normalizeArabic(q).slice(0, 60);
+  if (term.length < 3) return [];
+  return prisma.$queryRaw<{ id: string; name: string }[]>`
+    SELECT p."id", p."nameAr" AS "name"
+      FROM "Product" p
+     WHERE p."deletedAt" IS NULL AND word_similarity(${term}, p."searchText") >= 0.4
+     ORDER BY word_similarity(${term}, p."searchText") DESC, p."nameAr"
+     LIMIT 3`;
 }
