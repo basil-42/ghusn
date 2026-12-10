@@ -129,7 +129,11 @@ export default async function ShipmentPage({ params }: { params: Promise<{ id: s
           <CardDescription>
             {s.status === "DRAFT"
               ? "المسودة لا تؤثر على حساب المورد حتى تأكيد الشراء."
-              : "تعديل البنود بعد الشراء يُحدِّث حساب المورد (تُلغى الحركة السابقة وتُسجَّل جديدة)."}
+              : received
+                ? "الشحنة مستلمة والبنود مقفلة. أي خطأ في الكمية أو التكلفة يُصحَّح بتسوية مخزون."
+                : s.status === "CANCELLED"
+                  ? "الشحنة ملغاة والبنود مقفلة."
+                  : "تعديل البنود بعد الشراء يُحدِّث حساب المورد (تُلغى الحركة السابقة وتُسجَّل جديدة)."}
           </CardDescription>
         </CardHeader>
         {canEdit && roleCan(role, { product: ["create"] }) ? (
