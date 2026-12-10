@@ -5,6 +5,8 @@ import {
   cleanOptions,
   formatSku,
   internalBarcode,
+  priceRange,
+  productStockState,
   searchTerms,
   storeReadiness,
   validateVariants,
@@ -15,6 +17,7 @@ import {
 import { Prisma, prisma, type ProductType, type StockUnit } from "@ghusn/db";
 import { z } from "zod";
 import { setProductOccasions } from "./occasions";
+import { getStockSettings } from "./settings";
 import { KIND_LABELS, findOrCreateOptionValue } from "./options";
 
 export const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
@@ -96,54 +99,188 @@ export const READINESS_LABELS: Record<StoreReadinessItem, string> = {
   occasion: "مناسبة",
 };
 
+export type ProductStatusFilter = "out" | "low" | "noprice" | "web" | "hidden" | "incomplete";
+export type ProductSort = "new" | "name" | "stock" | "sales";
+export const PRODUCT_STATUS_FILTERS: readonly ProductStatusFilter[] = [
+  "out",
+  "low",
+  "noprice",
+  "web",
+  "hidden",
+  "incomplete",
+];
+export const PRODUCT_SORTS: readonly ProductSort[] = ["new", "name", "stock", "sales"];
+
+/** كمية كل منتج بضاعة (مجموع متغيراته النشطة) وحدّ نفاده — للفلاتر والترتيب (D-201). */
+async function productStock(): Promise<Map<string, { qty: Prisma.Decimal; threshold: Prisma.Decimal }>> {
+  const { lowStockQty } = await getStockSettings();
+  const rows = await prisma.$queryRaw<{ id: string; qty: Prisma.Decimal; threshold: Prisma.Decimal }[]>`
+    SELECT p."id", COALESCE(SUM(l."qty"), 0) AS "qty", COALESCE(p."lowStockQty", ${lowStockQty}) AS "threshold"
+      FROM "Product" p
+      LEFT JOIN "ProductVariant" v ON v."productId" = p."id" AND v."deletedAt" IS NULL AND v."isActive"
+      LEFT JOIN "StockLevel" l ON l."variantId" = v."id"
+     WHERE p."deletedAt" IS NULL AND p."type" = 'STOCK'
+     GROUP BY p."id"`;
+  return new Map(rows.map((r) => [r.id, { qty: r.qty, threshold: r.threshold }]));
+}
+
+/** المبيع خلال 30 يوماً لكل منتج: البيع ناقص المرتجع من دفتر الحركات (محل ومتجر). */
+async function productSales30(): Promise<Map<string, number>> {
+  const since = new Date(Date.now() - 30 * 86_400_000);
+  const rows = await prisma.$queryRaw<{ id: string; sold: Prisma.Decimal }[]>`
+    SELECT v."productId" AS "id", -SUM(m."qty") AS "sold"
+      FROM "StockMovement" m JOIN "ProductVariant" v ON v."id" = m."variantId"
+     WHERE m."kind" IN ('SALE', 'RETURN') AND m."createdAt" >= ${since}
+     GROUP BY v."productId"`;
+  return new Map(rows.map((r) => [r.id, Number(r.sold)]));
+}
+
+function idsByState(stock: Awaited<ReturnType<typeof productStock>>, state: "OUT" | "LOW"): string[] {
+  return [...stock]
+    .filter(([, s]) => productStockState(s.qty.toString(), s.threshold.toString()) === state)
+    .map(([id]) => id);
+}
+
+function statusWhere(
+  status: ProductStatusFilter | undefined,
+  stock: Awaited<ReturnType<typeof productStock>>,
+): Prisma.ProductWhereInput {
+  switch (status) {
+    case "out":
+      return { id: { in: idsByState(stock, "OUT") } };
+    case "low":
+      return { id: { in: idsByState(stock, "LOW") } };
+    case "noprice":
+      return { type: "STOCK", variants: { some: { deletedAt: null, isActive: true, priceSdg: null } } };
+    case "web":
+      return { isWebVisible: true, isActive: true };
+    case "hidden":
+      return { isWebVisible: false };
+    case "incomplete":
+      return incompleteForStore;
+    default:
+      return {};
+  }
+}
+
+/**
+ * قائمة المنتجات (D-201): بحث وقسم وحالة وترتيب، أو المؤرشفة. كل منتج معه كمية كل متغير ومجموعها وحالته،
+ * والعدّادات لكل حالة (بنفس البحث والقسم).
+ */
 export async function listProducts({
   q,
   categoryId,
-  incomplete = false,
+  status,
+  sort = "new",
+  archived = false,
   page = 1,
 }: {
   q?: string;
   categoryId?: string;
-  incomplete?: boolean;
+  status?: ProductStatusFilter;
+  sort?: ProductSort;
+  archived?: boolean;
   page?: number;
 }) {
   const terms = searchTerms(q ?? "");
-  const where: Prisma.ProductWhereInput = {
-    deletedAt: null,
+  const base: Prisma.ProductWhereInput = {
     ...(categoryId ? { categoryId } : {}),
-    ...(incomplete ? incompleteForStore : {}),
     // كل كلمة يجب أن توجد في نص البحث الموحّد (فهرس trigram يسرّع ILIKE)
     AND: terms.map((t) => ({ searchText: { contains: t } })),
   };
-  const [total, items] = await Promise.all([
-    prisma.product.count({ where }),
-    prisma.product.findMany({
-      where,
-      orderBy: { updatedAt: "desc" },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      include: {
-        category: { select: { nameAr: true } },
-        variants: {
-          where: { deletedAt: null },
-          orderBy: { sortOrder: "asc" },
-          select: {
-            id: true,
-            sku: true,
-            barcode: true,
-            size: true,
-            color: true,
-            volume: true,
-            isActive: true,
-            priceSdg: true,
-          },
+  const stock = await productStock();
+  const active = { ...base, deletedAt: null };
+  const where: Prisma.ProductWhereInput = archived
+    ? { ...base, deletedAt: { not: null } }
+    : { ...active, ...statusWhere(status, stock) };
+
+  // ترتيب بالكمية أو المبيع يُحسب في الذاكرة (الكتالوج مئات لا آلاف)
+  let pageIds: string[] | null = null;
+  let total: number;
+  if (!archived && (sort === "stock" || sort === "sales")) {
+    const ids = (await prisma.product.findMany({ where, select: { id: true, nameAr: true } })).sort((a, b) =>
+      a.nameAr.localeCompare(b.nameAr, "ar"),
+    );
+    const sales = sort === "sales" ? await productSales30() : null;
+    const metric = (id: string) =>
+      sales ? -(sales.get(id) ?? 0) : Number(stock.get(id)?.qty ?? Number.POSITIVE_INFINITY);
+    ids.sort((a, b) => metric(a.id) - metric(b.id));
+    total = ids.length;
+    pageIds = ids.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((p) => p.id);
+  } else {
+    total = await prisma.product.count({ where });
+  }
+
+  const orderBy: Prisma.ProductOrderByWithRelationInput = archived
+    ? { deletedAt: "desc" }
+    : sort === "name"
+      ? { nameAr: "asc" }
+      : { createdAt: "desc" };
+  const rows = await prisma.product.findMany({
+    where: pageIds ? { id: { in: pageIds } } : where,
+    ...(pageIds ? {} : { orderBy, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }),
+    include: {
+      category: { select: { nameAr: true } },
+      variants: {
+        where: { deletedAt: null },
+        orderBy: { sortOrder: "asc" },
+        select: {
+          id: true,
+          sku: true,
+          barcode: true,
+          size: true,
+          color: true,
+          volume: true,
+          isActive: true,
+          priceSdg: true,
+          stockLevel: { select: { qty: true } },
         },
-        images: { orderBy: { sortOrder: "asc" }, take: 1, select: { key: true } },
-        _count: { select: { images: true, occasions: true } },
       },
+      images: { orderBy: { sortOrder: "asc" }, take: 1, select: { key: true } },
+      _count: { select: { images: true, occasions: true } },
+    },
+  });
+  const items = pageIds ? pageIds.map((id) => rows.find((r) => r.id === id)).filter((r) => r !== undefined) : rows;
+  const { lowStockQty } = await getStockSettings();
+  return {
+    total,
+    pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    items: items.map((p) => {
+      const live = p.variants.filter((v) => v.isActive);
+      const qty = live.reduce((sum, v) => sum.plus(v.stockLevel?.qty ?? 0), new Prisma.Decimal(0));
+      return {
+        ...p,
+        stockQty: p.type === "STOCK" ? qty.toString() : null,
+        stockState:
+          p.type === "STOCK" ? productStockState(qty.toString(), (p.lowStockQty ?? lowStockQty).toString()) : null,
+        price: priceRange(live.map((v) => v.priceSdg?.toString() ?? null)),
+      };
     }),
+  };
+}
+
+/** عدّاد كل حالة بنفس البحث والقسم، والمؤرشفة (D-201). */
+export async function productStatusCounts({ q, categoryId }: { q?: string; categoryId?: string }) {
+  const terms = searchTerms(q ?? "");
+  const base: Prisma.ProductWhereInput = {
+    deletedAt: null,
+    ...(categoryId ? { categoryId } : {}),
+    AND: terms.map((t) => ({ searchText: { contains: t } })),
+  };
+  const stock = await productStock();
+  const count = (status?: ProductStatusFilter) =>
+    prisma.product.count({ where: { ...base, ...statusWhere(status, stock) } });
+  const [all, out, low, noprice, web, hidden, incomplete, archived] = await Promise.all([
+    count(),
+    count("out"),
+    count("low"),
+    count("noprice"),
+    count("web"),
+    count("hidden"),
+    count("incomplete"),
+    prisma.product.count({ where: { ...base, deletedAt: { not: null } } }),
   ]);
-  return { total, items, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  return { all, out, low, noprice, web, hidden, incomplete, archived };
 }
 
 export async function getProduct(id: string) {
@@ -653,6 +790,15 @@ export const PRODUCT_FIELD_LABELS: Record<string, string> = {
   wrapSize: "حجم التغليف",
   variants: "المتغيّرات والباركود",
 };
+
+/** استرجاع منتج مؤرشف (D-201): يعود نشطاً، ومخفياً من المتجر إلا إن طُلب إظهاره. */
+export async function restoreProduct(id: string, showInStore: boolean): Promise<boolean> {
+  const { count } = await prisma.product.updateMany({
+    where: { id, deletedAt: { not: null } },
+    data: { deletedAt: null, isActive: true, isWebVisible: showInStore },
+  });
+  return count > 0;
+}
 
 /** أرشفة (حذف منطقي) — يختفي من القوائم ويبقى في السجلات. */
 export async function archiveProduct(id: string): Promise<void> {

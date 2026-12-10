@@ -1,3 +1,4 @@
+import { prisma } from "@ghusn/db";
 import { variantLabel } from "@ghusn/core";
 import { Package, Plus, Search } from "lucide-react";
 import type { Metadata } from "next";
@@ -6,16 +7,23 @@ import Link from "next/link";
 import { EmptyState } from "@/components/admin/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { AutoSubmitSelect } from "@/components/admin/auto-submit-select";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import {
+  PRODUCT_SORTS,
+  PRODUCT_STATUS_FILTERS,
   READINESS_LABELS,
-  countIncompleteForStore,
   listCategories,
   listProducts,
   productReadiness,
+  productStatusCounts,
+  type ProductSort,
+  type ProductStatusFilter,
 } from "@/lib/catalog";
+import { formatAmount, formatRelative } from "@/lib/format";
+import { RestoreProductForm } from "./restore-product-form";
 import { imageUrl } from "@/lib/product-images";
 import { PageHeader } from "@/components/admin/page-header";
 import { redirect } from "next/navigation";
@@ -25,12 +33,46 @@ import { ProductSearchScan } from "./search-scan";
 
 export const metadata: Metadata = { title: "المنتجات | غصن" };
 
-type SearchParams = Promise<{ q?: string; category?: string; page?: string; incomplete?: string }>;
+type SearchParams = Promise<{
+  q?: string;
+  category?: string;
+  page?: string;
+  incomplete?: string;
+  status?: string;
+  sort?: string;
+  view?: string;
+}>;
+
+const STATUS_LABELS: Record<ProductStatusFilter, string> = {
+  out: "نفد",
+  low: "كمية قليلة",
+  noprice: "بلا سعر",
+  web: "ظاهر في المتجر",
+  hidden: "مخفي من المتجر",
+  incomplete: "ناقص للمتجر",
+};
+const STATUS_DOT: Partial<Record<ProductStatusFilter, string>> = {
+  out: "bg-danger",
+  low: "bg-gold",
+  noprice: "bg-sand",
+};
+const SORT_LABELS: Record<ProductSort, string> = {
+  new: "الأحدث",
+  name: "الاسم",
+  stock: "الأقل كمية",
+  sales: "الأكثر مبيعاً (30 يوماً)",
+};
+const sdg = (v: string) => formatAmount(v, 0);
 
 export default async function ProductsPage({ searchParams }: { searchParams: SearchParams }) {
   const session = await requirePermission({ product: ["read"] });
-  const { q = "", category = "", page: pageParam, incomplete: incompleteParam } = await searchParams;
-  const incomplete = incompleteParam === "1";
+  const params = await searchParams;
+  const { q = "", category = "", page: pageParam } = params;
+  const archived = params.view === "archived";
+  // الرابط القديم ?incomplete=1 (D-106) يبقى يعمل
+  const statusParam = params.incomplete === "1" ? "incomplete" : params.status;
+  const status = PRODUCT_STATUS_FILTERS.find((s) => s === statusParam);
+  const sort = PRODUCT_SORTS.find((s) => s === params.sort) ?? "new";
   // قارئ الباركود في البحث (D-179): باركود مسجّل يفتح منتجه مباشرة (والمكرر بين ألوان يفتح منتجه)
   const code = cleanScan(q);
   const looksLikeBarcode = /^[A-Za-z0-9-]{4,32}$/.test(code);
@@ -40,20 +82,46 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     if (target) redirect(`/admin/products/${target}`);
   }
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
-  const [categories, { items, total, pages }, incompleteCount] = await Promise.all([
+  const [categories, { items, pages }, counts] = await Promise.all([
     listCategories(),
-    listProducts({ q, categoryId: category || undefined, incomplete, page }),
-    countIncompleteForStore(),
+    listProducts({ q, categoryId: category || undefined, status, sort, archived, page }),
+    productStatusCounts({ q, categoryId: category || undefined }),
   ]);
   const canCreate = roleCan(session.user.role, { product: ["create"] });
-  const pageHref = (p: number) =>
-    `/admin/products?${new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(incomplete && { incomplete: "1" }), page: String(p) })}`;
+  const canRestore = roleCan(session.user.role, { product: ["delete"] });
+  const canSeeStock = roleCan(session.user.role, { stock: ["read"] });
+  // من أرشف ومتى (سجل التدقيق)
+  const archivedBy = archived
+    ? new Map(
+        (
+          await prisma.auditEvent.findMany({
+            where: { type: "PRODUCT_ARCHIVED", href: { in: items.map((p) => `/admin/products/${p.id}`) } },
+            orderBy: { createdAt: "asc" },
+            select: { href: true, createdAt: true, actor: { select: { name: true } } },
+          })
+        ).map((e) => [e.href, e]),
+      )
+    : null;
+  const href = (over: { status?: string | null; page?: number; view?: string | null }) => {
+    const next = {
+      q,
+      category,
+      sort: sort === "new" ? "" : sort,
+      status: over.status === undefined ? (status ?? "") : (over.status ?? ""),
+      view: over.view === undefined ? (archived ? "archived" : "") : (over.view ?? ""),
+      page: over.page && over.page > 1 ? String(over.page) : "",
+    };
+    const qs = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][]).toString();
+    return `/admin/products${qs ? `?${qs}` : ""}`;
+  };
+  const pageHref = (p: number) => href({ page: p });
+  const needsAction = counts.out + counts.noprice;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="المنتجات"
-        description={`${total.toLocaleString("en-US")} منتج`}
+        description={`${counts.all.toLocaleString("en-US")} منتج${needsAction ? ` · ${needsAction.toLocaleString("en-US")} يحتاج تصرفاً` : ""}`}
         actions={
           canCreate ? (
             <Button asChild>
@@ -65,26 +133,30 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
         }
       />
 
-      {/* جاهزية المتجر (D-106): رابط يعرض منتجات المتجر التي ينقصها شيء */}
-      {incompleteCount > 0 || incomplete ? (
-        <Link
-          href={incomplete ? "/admin/products" : "/admin/products?incomplete=1"}
-          aria-pressed={incomplete}
-          className={`flex min-h-11 items-center justify-between gap-3 rounded-2xl border px-4 py-2 text-sm font-semibold ${
-            incomplete ? "border-forest bg-forest text-ivory" : "border-sand bg-sand/20 text-forest hover:bg-sand/35"
-          }`}
-        >
-          <span>
-            {incomplete
-              ? "تعرضين منتجات المتجر الناقصة فقط"
-              : `${incompleteCount.toLocaleString("en-US")} منتج في المتجر ينقصه شيء (صورة، اسم أو وصف إنجليزي…)`}
-          </span>
-          <span className="shrink-0 underline">{incomplete ? "عرض الكل" : "عرضها"}</span>
-        </Link>
-      ) : null}
+      <nav aria-label="النشطة والمؤرشفة" className="flex gap-5 border-b border-border text-sm font-semibold">
+        {[
+          { label: "النشطة", n: counts.all, on: !archived, to: href({ view: null, status: null, page: 1 }) },
+          {
+            label: "المؤرشفة",
+            n: counts.archived,
+            on: archived,
+            to: href({ view: "archived", status: null, page: 1 }),
+          },
+        ].map((t) => (
+          <Link
+            key={t.label}
+            href={t.to}
+            aria-current={t.on ? "page" : undefined}
+            className={`-mb-px flex min-h-11 items-center gap-2 border-b-[3px] px-1 ${t.on ? "border-forest text-forest" : "border-transparent text-muted-foreground hover:text-forest"}`}
+          >
+            {t.label}
+            <span className="rounded-full bg-muted px-2 text-xs tabular-nums">{t.n.toLocaleString("en-US")}</span>
+          </Link>
+        ))}
+      </nav>
 
-      <form className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_14rem_auto]" role="search">
-        <div className="flex gap-2">
+      <form className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_12rem_12rem_auto]" role="search">
+        <div className="col-span-2 flex gap-2 sm:col-span-1">
           <Input
             name="q"
             defaultValue={q}
@@ -94,28 +166,64 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           />
           <ProductSearchScan canCreate={canCreate} />
         </div>
-        {incomplete ? <input type="hidden" name="incomplete" value="1" /> : null}
-        <NativeSelect name="category" defaultValue={category} aria-label="القسم">
+        {status ? <input type="hidden" name="status" value={status} /> : null}
+        {archived ? <input type="hidden" name="view" value="archived" /> : null}
+        <AutoSubmitSelect name="category" defaultValue={category} aria-label="القسم">
           <option value="">كل الأقسام</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nameAr}
             </option>
           ))}
-        </NativeSelect>
-        <Button type="submit" variant="outline">
+        </AutoSubmitSelect>
+        {archived ? (
+          <span className="hidden sm:block" />
+        ) : (
+          <AutoSubmitSelect name="sort" defaultValue={sort} aria-label="الترتيب">
+            {PRODUCT_SORTS.filter((s) => s !== "stock" || canSeeStock).map((s) => (
+              <option key={s} value={s}>
+                ترتيب: {SORT_LABELS[s]}
+              </option>
+            ))}
+          </AutoSubmitSelect>
+        )}
+        <Button type="submit" variant="outline" className="col-span-2 sm:col-span-1">
           <Search aria-hidden /> بحث
         </Button>
       </form>
 
+      {archived ? null : (
+        <div className="flex flex-wrap gap-2" aria-label="الحالة">
+          {[null, ...PRODUCT_STATUS_FILTERS.filter((f) => canSeeStock || (f !== "out" && f !== "low"))].map((f) => {
+            const on = (status ?? null) === f;
+            const n = f ? counts[f] : counts.all;
+            if (f && !n && !on) return null;
+            return (
+              <Link
+                key={f ?? "all"}
+                href={href({ status: on && f ? null : f, page: 1 })}
+                aria-pressed={on}
+                className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-sm ${on ? "border-forest bg-forest text-ivory" : "border-border bg-card hover:border-sage"}`}
+              >
+                {f && STATUS_DOT[f] ? <span aria-hidden className={`size-2 rounded-full ${STATUS_DOT[f]}`} /> : null}
+                {f ? STATUS_LABELS[f] : "الكل"}
+                <b className="tabular-nums">{n.toLocaleString("en-US")}</b>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+
       {items.length === 0 ? (
-        incomplete && !q && !category ? (
+        archived ? (
+          <EmptyState icon={Package} title="لا منتجات مؤرشفة." hint="المنتج المؤرشف يظهر هنا ويمكن استرجاعه." />
+        ) : status === "incomplete" && !q && !category ? (
           <EmptyState
             icon={Package}
             title="كل منتجات المتجر مكتملة."
             hint="لا منتج ظاهر في المتجر ينقصه صورة أو سعر أو وصف."
           />
-        ) : q || category || incomplete ? (
+        ) : q || category || status ? (
           <EmptyState
             icon={Search}
             title="لا توجد نتائج مطابقة."
@@ -143,59 +251,124 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           {items.map((p) => {
             const first = p.variants[0];
             const main = p.images[0];
-            const missing = productReadiness(p);
-            return (
-              <li key={p.id}>
-                <Link
-                  href={`/admin/products/${p.id}`}
-                  className="flex h-full flex-col gap-2 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-sage"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-3">
-                      {main ? (
-                        <Image
-                          src={imageUrl(main.key, "thumb")}
-                          alt=""
-                          width={56}
-                          height={56}
-                          unoptimized
-                          className="size-14 shrink-0 rounded-lg border border-border object-cover"
-                        />
-                      ) : (
-                        <div className="size-14 shrink-0 rounded-lg border border-dashed border-border bg-muted" />
-                      )}
+            const missing = archived ? null : productReadiness(p);
+            const live = p.variants.filter((v) => v.isActive);
+            const { min, max } = p.price;
+            const out = canSeeStock && p.stockState === "OUT";
+            const archivedInfo = archivedBy?.get(`/admin/products/${p.id}`);
+            const body = (
+              <>
+                <div className="flex items-start gap-3">
+                  {main ? (
+                    <Image
+                      src={imageUrl(main.key, "thumb")}
+                      alt=""
+                      width={56}
+                      height={56}
+                      unoptimized
+                      className="size-14 shrink-0 rounded-lg border border-border object-cover"
+                    />
+                  ) : (
+                    <div className="size-14 shrink-0 rounded-lg border border-dashed border-border bg-muted" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate font-bold">{p.nameAr}</p>
                         <p className="text-sm text-muted-foreground">{p.category.nameAr}</p>
                       </div>
+                      {p.type === "STOCK" ? (
+                        min ? (
+                          <span className="shrink-0 font-bold whitespace-nowrap tabular-nums">
+                            {min === max ? `${sdg(min)} ج.س` : `${sdg(min)} – ${sdg(max ?? min)}`}
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-sm text-muted-foreground">بلا سعر</span>
+                        )
+                      ) : null}
                     </div>
-                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm">
+                      {canSeeStock && p.stockQty !== null ? (
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${out ? "text-danger" : p.stockState === "LOW" ? "text-warning" : ""}`}
+                        >
+                          <span
+                            aria-hidden
+                            className={`size-2 rounded-full ${out ? "bg-danger" : p.stockState === "LOW" ? "bg-gold" : "bg-sage"}`}
+                          />
+                          {out ? "نفد" : `${formatAmount(p.stockQty, 0)}${p.stockState === "LOW" ? " · قليل" : ""}`}
+                        </span>
+                      ) : null}
                       {p.type === "MATERIAL" ? <Badge>مادة تغليف</Badge> : null}
-                      {!p.isActive ? <Badge variant="warning">غير نشط</Badge> : null}
-                      {p.isWebVisible ? <Badge variant="success">في المتجر</Badge> : null}
+                      {!archived && !p.isActive ? <Badge variant="warning">غير نشط</Badge> : null}
+                      {!archived && p.type === "STOCK" ? (
+                        p.isWebVisible ? (
+                          <Badge variant="success">في المتجر</Badge>
+                        ) : (
+                          <Badge>مخفي من المتجر</Badge>
+                        )
+                      ) : null}
+                      {p.type === "STOCK" && p.price.missing && min ? (
+                        <Badge variant="warning">متغير بلا سعر</Badge>
+                      ) : null}
+                      {!archived && out && p.isWebVisible ? (
+                        <Badge variant="destructive">يظهر «نفد حالياً»</Badge>
+                      ) : null}
                     </div>
                   </div>
-                  <p className="text-sm">
-                    {p.variants.length > 1
-                      ? `${p.variants.length} متغيرات: ${p.variants.map(variantLabel).slice(0, 3).join("، ")}${p.variants.length > 3 ? "…" : ""}`
-                      : null}
+                </div>
+                {live.length > 1 ? (
+                  <p className="text-sm text-muted-foreground">
+                    {live.length} متغيرات:{" "}
+                    {live
+                      .slice(0, 4)
+                      .map((v) =>
+                        canSeeStock && p.type === "STOCK"
+                          ? `${variantLabel(v)} ${formatAmount(v.stockLevel?.qty.toString() ?? "0", 0)}`
+                          : variantLabel(v),
+                      )
+                      .join(" · ")}
+                    {live.length > 4 ? "…" : ""}
                   </p>
-                  {missing?.length ? (
-                    <p className="flex flex-wrap items-center gap-1 text-xs">
-                      <span className="font-semibold text-warning">ينقصه:</span>
-                      {missing.map((k) => (
-                        <span key={k} className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-warning">
-                          {READINESS_LABELS[k]}
-                        </span>
-                      ))}
-                    </p>
-                  ) : null}
-                  {first ? (
-                    <p dir="ltr" className="mt-auto text-end text-sm tabular-nums text-muted-foreground">
-                      {first.sku} · {first.barcode}
-                    </p>
-                  ) : null}
-                </Link>
+                ) : null}
+                {missing?.length ? (
+                  <p className="flex flex-wrap items-center gap-1 text-xs">
+                    <span className="font-semibold text-warning">ينقصه:</span>
+                    {missing.map((k) => (
+                      <span key={k} className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-warning">
+                        {READINESS_LABELS[k]}
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+                {first ? (
+                  <p dir="ltr" className="mt-auto text-end text-sm tabular-nums text-muted-foreground">
+                    {first.sku} · {first.barcode}
+                  </p>
+                ) : null}
+              </>
+            );
+            return (
+              <li key={p.id}>
+                {archived ? (
+                  <div className="flex h-full flex-col gap-2 rounded-2xl border border-border bg-card p-4">
+                    {body}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                      <span className="text-xs text-muted-foreground">
+                        أُرشف {p.deletedAt ? formatRelative(p.deletedAt) : ""}
+                        {archivedInfo?.actor ? ` · ${archivedInfo.actor.name}` : ""}
+                      </span>
+                      {canRestore ? <RestoreProductForm productId={p.id} name={p.nameAr} /> : null}
+                    </div>
+                  </div>
+                ) : (
+                  <Link
+                    href={`/admin/products/${p.id}`}
+                    className={`flex h-full flex-col gap-2 rounded-2xl border bg-card p-4 transition-colors hover:border-sage ${out ? "border-danger/40" : "border-border"}`}
+                  >
+                    {body}
+                  </Link>
+                )}
               </li>
             );
           })}
