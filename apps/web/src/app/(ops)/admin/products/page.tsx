@@ -30,7 +30,7 @@ import { redirect } from "next/navigation";
 import { findBarcodeOwner, findSharedBarcode } from "@/lib/barcode-lookup";
 import { cleanScan } from "@/lib/scanner-input";
 import { ProductSearchScan } from "./search-scan";
-import { LiveSearch } from "./live-search";
+import { LiveSearch } from "@/components/admin/live-search";
 import { Highlight } from "@/components/admin/highlight";
 
 export const metadata: Metadata = { title: "المنتجات | غصن" };

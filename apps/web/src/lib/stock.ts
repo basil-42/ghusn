@@ -2,13 +2,16 @@ import {
   allocateLateCost,
   canReceiveShipment,
   CoreError,
+  FINANCIAL_REVIEW_FLAGS,
   dec,
   isInternalBarcode,
   planReceipt,
+  productStockState,
   revaluedAverage,
   roundMoney,
   roundUnitCost,
   searchTerms,
+  stockReviewFlags,
   stockValueUsd,
   sum,
   variantLabel,
@@ -16,6 +19,8 @@ import {
   type Decimal,
 } from "@ghusn/core";
 import { Prisma, prisma } from "@ghusn/db";
+import { getRateAt } from "./exchange-rates";
+import { getStockSettings } from "./settings";
 import { ShipmentError } from "./shipment-error";
 
 type Tx = Prisma.TransactionClient;
@@ -248,38 +253,158 @@ export async function revalueForCost(
 
 // ---------- القراءة ----------
 
-/** شاشة المخزون: الكمية للجميع، والتكلفة والقيمة لمن يملك صلاحية التكلفة فقط. */
-export async function listStock(query: string, withCost: boolean, options: { negativeOnly?: boolean } = {}) {
-  const terms = searchTerms(query);
-  const variants = await prisma.productVariant.findMany({
-    where: {
-      deletedAt: null,
-      product: { deletedAt: null, AND: terms.map((t) => ({ searchText: { contains: t } })) },
-      // رصيد سالب من بيع دون اتصال (D-63) — يحتاج عدّاً وتسوية
-      ...(options.negativeOnly ? { stockLevel: { qty: { lt: 0 } } } : {}),
-    },
-    orderBy: [{ product: { nameAr: "asc" } }, { sortOrder: "asc" }],
-    take: 200,
-    include: { product: { select: { id: true, nameAr: true, unit: true } }, stockLevel: true },
-  });
-  const rows = variants.map((v) => {
+export type StockFilter = "out" | "low" | "negative" | "review";
+export type StockSort = "name" | "value" | "qty" | "recent";
+export const STOCK_FILTERS: readonly StockFilter[] = ["out", "low", "negative", "review"];
+export const STOCK_SORTS: readonly StockSort[] = ["name", "value", "qty", "recent"];
+export const STOCK_PAGE_SIZE = 50;
+
+/**
+ * كل أصناف المخزون مع حالتها وتنبيهات «تحتاج مراجعة» (D-203) — الكتالوج مئات الأصناف فيُحسب في الذاكرة.
+ * التنبيهات المالية (خسارة، هامش، بلا تكلفة) لا تُحسب لمن لا يرى التكلفة.
+ */
+async function stockRows(withCost: boolean) {
+  const [variants, settings, rate, moves] = await Promise.all([
+    prisma.productVariant.findMany({
+      where: { deletedAt: null, product: { deletedAt: null } },
+      orderBy: [{ product: { nameAr: "asc" } }, { sortOrder: "asc" }],
+      include: {
+        product: {
+          select: {
+            id: true,
+            nameAr: true,
+            unit: true,
+            type: true,
+            categoryId: true,
+            searchText: true,
+            lowStockQty: true,
+            minMargin: true,
+            category: { select: { minMargin: true } },
+          },
+        },
+        stockLevel: true,
+      },
+    }),
+    getStockSettings(),
+    withCost ? getRateAt("SDG", new Date()) : Promise.resolve(null),
+    prisma.stockMovement.groupBy({ by: ["variantId"], _max: { createdAt: true } }),
+  ]);
+  const lastMove = new Map(moves.map((m) => [m.variantId, m._max.createdAt]));
+  const maxPrice = new Map<string, Decimal>();
+  for (const v of variants) {
+    if (!v.isActive || !v.priceSdg) continue;
+    const cur = maxPrice.get(v.productId);
+    if (!cur || dec(v.priceSdg.toString()).gt(cur)) maxPrice.set(v.productId, dec(v.priceSdg.toString()));
+  }
+  return variants.map((v) => {
     const qty = v.stockLevel?.qty.toString() ?? "0";
     const avg = v.stockLevel?.avgCostUsd.toString() ?? "0";
+    const threshold = (v.product.lowStockQty ?? settings.lowStockQty).toString();
+    const flags = stockReviewFlags({
+      qty,
+      avgCostUsd: avg,
+      priceSdg: v.priceSdg?.toString() ?? null,
+      sdgPerUsd: rate,
+      minMargin: (v.product.minMargin ?? v.product.category.minMargin).toString(),
+      maxSiblingPriceSdg: maxPrice.get(v.productId)?.toString() ?? null,
+    }).filter((f) => withCost || !FINANCIAL_REVIEW_FLAGS.includes(f));
+    const q = dec(qty);
     return {
       variantId: v.id,
       productId: v.product.id,
+      categoryId: v.product.categoryId,
+      searchText: v.product.searchText,
       label: [v.product.nameAr, variantLabel(v)].filter(Boolean).join(" · "),
       sku: v.sku,
       unit: v.product.unit,
       qty,
+      state: q.lt(0) ? ("NEGATIVE" as const) : productStockState(qty, threshold),
       priceSdg: v.priceSdg?.toString() ?? null,
-      ...(withCost ? { avgCostUsd: avg, valueUsd: dec(qty).gt(0) ? stockValueUsd(qty, avg).toFixed(2) : "0.00" } : {}),
+      flags,
+      lastMovedAt: lastMove.get(v.id) ?? null,
+      avgCostUsd: avg,
+      valueUsd: q.gt(0) ? stockValueUsd(qty, avg).toFixed(2) : "0.00",
     };
   });
-  return {
-    rows,
-    totalValueUsd: withCost ? sum(rows.map((r) => r.valueUsd ?? "0")).toFixed(2) : null,
+}
+
+const inFilter = (r: Awaited<ReturnType<typeof stockRows>>[number], f: StockFilter | undefined) =>
+  f === "out"
+    ? r.state === "OUT"
+    : f === "low"
+      ? r.state === "LOW"
+      : f === "negative"
+        ? r.state === "NEGATIVE"
+        : f === "review"
+          ? r.flags.length > 0
+          : true;
+
+/**
+ * شاشة المخزون (D-203): الملخص للمخزون كله دائماً (لا يتغير بالبحث)، والقائمة بالبحث والقسم والفلتر
+ * والترتيب على صفحات من 50 — لا صنف يختفي. الكمية للجميع، والتكلفة والقيمة لمن يملك صلاحية التكلفة فقط.
+ */
+export async function listStock({
+  query = "",
+  categoryId,
+  filter,
+  sort = "name",
+  page = 1,
+  withCost,
+}: {
+  query?: string;
+  categoryId?: string;
+  filter?: StockFilter;
+  sort?: StockSort;
+  page?: number;
+  withCost: boolean;
+}) {
+  const all = await stockRows(withCost);
+  const terms = searchTerms(query);
+  const matching = all.filter(
+    (r) => (!categoryId || r.categoryId === categoryId) && terms.every((t) => r.searchText.includes(t)),
+  );
+  const counts = {
+    all: matching.length,
+    out: matching.filter((r) => inFilter(r, "out")).length,
+    low: matching.filter((r) => inFilter(r, "low")).length,
+    negative: matching.filter((r) => inFilter(r, "negative")).length,
+    review: matching.filter((r) => inFilter(r, "review")).length,
   };
+  const list = matching.filter((r) => inFilter(r, filter));
+  if (sort === "value" && withCost) list.sort((a, b) => dec(b.valueUsd).cmp(a.valueUsd));
+  else if (sort === "qty") list.sort((a, b) => dec(a.qty).cmp(b.qty));
+  else if (sort === "recent") list.sort((a, b) => (b.lastMovedAt?.getTime() ?? 0) - (a.lastMovedAt?.getTime() ?? 0));
+  const pages = Math.max(1, Math.ceil(list.length / STOCK_PAGE_SIZE));
+  const rows = list.slice((page - 1) * STOCK_PAGE_SIZE, page * STOCK_PAGE_SIZE).map((r) => ({
+    variantId: r.variantId,
+    productId: r.productId,
+    label: r.label,
+    sku: r.sku,
+    unit: r.unit,
+    qty: r.qty,
+    state: r.state,
+    priceSdg: r.priceSdg,
+    flags: r.flags,
+    lastMovedAt: r.lastMovedAt,
+    ...(withCost ? { avgCostUsd: r.avgCostUsd, valueUsd: r.valueUsd } : {}),
+  }));
+  // الملخص للمخزون كله
+  const stocked = all.filter((r) => dec(r.qty).gt(0));
+  const summary = {
+    totalValueUsd: withCost ? sum(all.map((r) => r.valueUsd)).toFixed(2) : null,
+    stockedItems: stocked.length,
+    totalItems: all.length,
+    pieces: sum(stocked.map((r) => r.qty)).toFixed(),
+    out: all.filter((r) => r.state === "OUT").length,
+    review: all.filter((r) => r.flags.length > 0).length,
+    loss: all.filter((r) => r.flags.includes("LOSS")).length,
+  };
+  return { rows, total: list.length, pages, counts, summary };
+}
+
+/** للرئيسية (D-203): عدد الأصناف التي تُباع بخسارة بسعر اليوم — للمالك ومن يرى التكلفة. */
+export async function countLossItems(): Promise<number> {
+  return (await stockRows(true)).filter((r) => r.flags.includes("LOSS")).length;
 }
 
 /** عدد الأصناف ذات الرصيد السالب — شارة في شاشة المخزون. */
