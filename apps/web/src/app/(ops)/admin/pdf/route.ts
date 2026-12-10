@@ -3,8 +3,8 @@ import { recordAudit } from "@/lib/audit";
 import { getSession } from "@/lib/auth/session";
 import { PdfForbidden, PdfUnavailable, internalUrl, renderPdf } from "@/lib/pdf";
 
-/** صفحات التقارير التي تُنزَّل PDF (تحمل رأس الطباعة وتنسيق A4). */
-const ALLOWED = /^\/admin\/reports(\/[a-z]+(\/[A-Za-z0-9_-]+)?)?$/;
+/** صفحات التقارير وكشف حساب المورد (D-204) التي تُنزَّل PDF (تحمل رأس الطباعة وتنسيق A4). */
+const ALLOWED = /^\/admin\/(reports(\/[a-z]+(\/[A-Za-z0-9_-]+)?)?|suppliers\/[A-Za-z0-9_-]+)$/;
 
 /**
  * تنزيل التقرير PDF مباشرة (D-131): Chromium في الخادم يفتح نفس صفحة التقرير بجلسة المستخدم نفسه (فتفحص

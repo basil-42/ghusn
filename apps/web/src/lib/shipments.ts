@@ -1,5 +1,7 @@
 import {
   allocateLandedCost,
+  allocateSupplierPayments,
+  SHIPMENT_STATUSES,
   canChangeShipmentCosts,
   canTransitionShipment,
   dec,
@@ -54,30 +56,184 @@ async function rateOrThrow(currencyCode: string, at: Date): Promise<string> {
 
 // ---------- القراءة ----------
 
-export async function listShipments(status?: ShipmentStatus) {
-  const rows = await prisma.shipment.findMany({
-    where: status ? { status } : {},
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    include: {
-      supplier: { select: { name: true } },
-      lines: { select: { qty: true, unitPrice: true } },
-      _count: { select: { lines: true } },
-    },
+export const SHIPMENTS_PAGE_SIZE = 30;
+/** مسودة أقدم من هذا تظهر في «يحتاج إجراء» (D-204). */
+export const STALE_DRAFT_DAYS = 3;
+
+/**
+ * المتبقي للمورد على كل شحنة (D-204): الدفعات تُوزَّع على ديون المورد من الأقدم أولاً (الرصيد الافتتاحي ثم
+ * الشحنات). يُشتق من الحركات السارية ولا يُخزَّن.
+ */
+async function shipmentPayments(supplierIds?: string[]) {
+  const entries = await prisma.supplierLedgerEntry.findMany({
+    where: { voidedAt: null, ...(supplierIds ? { supplierId: { in: supplierIds } } : {}) },
+    orderBy: [{ occurredAt: "asc" }, { createdAt: "asc" }],
+    select: { supplierId: true, shipmentId: true, amount: true },
   });
-  const currencies = await currencyMap();
-  return rows.map((s) => ({
-    id: s.id,
-    number: s.number,
-    status: s.status,
-    supplierName: s.supplier.name,
-    purchasedAt: s.purchasedAt,
-    lineCount: s._count.lines,
-    goodsTotal: shipmentGoodsTotal(
-      s.lines.map((l) => ({ qty: l.qty.toString(), unitPrice: l.unitPrice.toString() })),
-    ).toString(),
-    currency: currencies.get(s.currencyCode) ?? { code: s.currencyCode, symbol: s.currencyCode, decimals: 2 },
-  }));
+  const bySupplier = new Map<string, typeof entries>();
+  for (const e of entries) bySupplier.set(e.supplierId, [...(bySupplier.get(e.supplierId) ?? []), e]);
+  const result = new Map<string, { amount: Decimal; paid: Decimal; remaining: Decimal }>();
+  for (const list of bySupplier.values()) {
+    for (const d of allocateSupplierPayments(list.map((e) => ({ ...e, amount: e.amount.toString() }))).debts) {
+      if (!d.entry.shipmentId) continue;
+      const prev = result.get(d.entry.shipmentId);
+      result.set(d.entry.shipmentId, {
+        amount: d.amount.plus(prev?.amount ?? 0),
+        paid: d.paid.plus(prev?.paid ?? 0),
+        remaining: d.remaining.plus(prev?.remaining ?? 0),
+      });
+    }
+  }
+  return result;
+}
+
+export interface ShipmentListQuery {
+  status?: ShipmentStatus;
+  q?: string;
+  supplierId?: string;
+  page?: number;
+  /** التكلفة بالدولار (للمالك ومن يرى التكاليف) */
+  withCost?: boolean;
+  /** المدفوع والمتبقي للمورد (لمن يرى حسابات الموردين) */
+  withPayments?: boolean;
+}
+
+/** قائمة الشحنات (D-204): بحث وفلتر بالمورد وصفحات، وعدد كل حالة، والسداد والتكلفة الكاملة على البطاقة. */
+export async function listShipments(query: ShipmentListQuery = {}) {
+  const terms = query.q ? searchTerms(query.q) : [];
+  const raw = query.q?.trim() ?? "";
+  const base: Prisma.ShipmentWhereInput = {
+    ...(query.supplierId ? { supplierId: query.supplierId } : {}),
+    ...(raw
+      ? {
+          OR: [
+            { number: { contains: raw, mode: "insensitive" } },
+            { supplier: { name: { contains: raw, mode: "insensitive" } } },
+            ...(terms.length
+              ? [
+                  {
+                    lines: {
+                      some: { variant: { product: { AND: terms.map((t) => ({ searchText: { contains: t } })) } } },
+                    },
+                  },
+                ]
+              : []),
+          ],
+        }
+      : {}),
+  };
+  const where: Prisma.ShipmentWhereInput = { ...base, ...(query.status ? { status: query.status } : {}) };
+  const page = Math.max(1, query.page ?? 1);
+
+  const [groups, total, rows] = await Promise.all([
+    prisma.shipment.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
+    prisma.shipment.count({ where }),
+    prisma.shipment.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * SHIPMENTS_PAGE_SIZE,
+      take: SHIPMENTS_PAGE_SIZE,
+      include: {
+        supplier: { select: { name: true } },
+        lines: { select: { qty: true, unitPrice: true } },
+        costs: { where: { voidedAt: null }, select: { amountUsd: true } },
+        _count: { select: { lines: true } },
+      },
+    }),
+  ]);
+  const counts = Object.fromEntries(SHIPMENT_STATUSES.map((st) => [st, 0])) as Record<ShipmentStatus, number>;
+  for (const g of groups) counts[g.status] = g._count._all;
+
+  const [currencies, payments] = await Promise.all([
+    currencyMap(),
+    query.withPayments ? shipmentPayments([...new Set(rows.map((r) => r.supplierId))]) : null,
+  ]);
+
+  return {
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / SHIPMENTS_PAGE_SIZE)),
+    counts,
+    countAll: Object.values(counts).reduce((a, b) => a + b, 0),
+    rows: rows.map((s) => {
+      const goods = shipmentGoodsTotal(
+        s.lines.map((l) => ({ qty: l.qty.toString(), unitPrice: l.unitPrice.toString() })),
+      );
+      const costsUsd = s.costs.reduce((a, c) => a.plus(c.amountUsd.toString()), dec(0));
+      const pay = payments?.get(s.id);
+      return {
+        id: s.id,
+        number: s.number,
+        status: s.status,
+        supplierName: s.supplier.name,
+        purchasedAt: s.purchasedAt,
+        createdAt: s.createdAt,
+        receivedAt: s.receivedAt,
+        lineCount: s._count.lines,
+        goodsTotal: goods.toString(),
+        costCount: s.costs.length,
+        currency: currencies.get(s.currencyCode) ?? { code: s.currencyCode, symbol: s.currencyCode, decimals: 2 },
+        // البضاعة بسعر يوم الشراء + التكاليف بأسعار دفعها — بعد تأكيد الشراء فقط (المسودة بلا سعر مثبّت)
+        costsUsd: query.withCost ? roundMoney(costsUsd).toString() : null,
+        totalUsd:
+          query.withCost && s.rateUsed
+            ? roundMoney(toUsdExact(goods, s.rateUsed.toString()).plus(costsUsd)).toString()
+            : null,
+        payment: pay && query.withPayments ? { paid: pay.paid.toString(), remaining: pay.remaining.toString() } : null,
+      };
+    }),
+  };
+}
+
+/** «يحتاج إجراء» أعلى صفحة الشحنات (D-204): وصلت ولم تُستلم، مسودة قديمة، ومستلمة عليها متبقٍ للمورد. */
+export async function shipmentsNeedingAction(withPayments: boolean, now = new Date()) {
+  const staleBefore = new Date(now.getTime() - STALE_DRAFT_DAYS * 86_400_000);
+  const [arrived, drafts, received, currencies] = await Promise.all([
+    prisma.shipment.findMany({
+      where: { status: "ARRIVED" },
+      orderBy: { purchasedAt: "asc" },
+      select: { id: true, number: true, supplier: { select: { name: true } } },
+    }),
+    prisma.shipment.findMany({
+      where: { status: "DRAFT", createdAt: { lt: staleBefore } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, number: true, createdAt: true, supplier: { select: { name: true } } },
+    }),
+    withPayments
+      ? prisma.shipment.findMany({
+          where: { status: "RECEIVED" },
+          orderBy: { receivedAt: "asc" },
+          select: { id: true, number: true, currencyCode: true, supplier: { select: { name: true } } },
+        })
+      : [],
+    withPayments ? currencyMap() : null,
+  ]);
+  const payments = withPayments && received.length ? await shipmentPayments() : null;
+  const unpaid = received.flatMap((s) => {
+    const p = payments?.get(s.id);
+    if (!p || !p.remaining.gt(0)) return [];
+    const c = currencies?.get(s.currencyCode);
+    return [
+      {
+        id: s.id,
+        number: s.number,
+        supplierName: s.supplier.name,
+        remaining: p.remaining.toString(),
+        symbol: c?.symbol ?? s.currencyCode,
+        decimals: c?.decimals ?? 2,
+      },
+    ];
+  });
+  return {
+    arrived: arrived.map((s) => ({ id: s.id, number: s.number, supplierName: s.supplier.name })),
+    drafts: drafts.map((s) => ({ id: s.id, number: s.number, supplierName: s.supplier.name, createdAt: s.createdAt })),
+    unpaid,
+  };
+}
+
+/** شحنات وصلت ولم تُستلم — شارة القائمة والرئيسية (D-204). */
+export function countArrivedShipments(): Promise<number> {
+  return prisma.shipment.count({ where: { status: "ARRIVED" } });
 }
 
 async function currencyMap() {
@@ -186,7 +342,6 @@ export async function getShipment(id: string) {
     supplier: s.supplier,
     origin: s.origin,
     purchasedAt: s.purchasedAt,
-    dueDate: s.dueDate,
     notes: s.notes,
     currency: currencies.get(s.currencyCode) ?? { code: s.currencyCode, symbol: s.currencyCode, decimals: 2 },
     rateUsed: s.rateUsed?.toString() ?? null,
@@ -305,7 +460,6 @@ async function postPurchase(tx: Tx, shipmentId: string, userId: string, reason: 
       currencyCode: s.currencyCode,
       rateUsed: s.rateUsed,
       amountUsd: roundMoney(toUsdExact(total, s.rateUsed.toString())).toFixed(2),
-      dueDate: s.dueDate,
       note: s.number,
       shipmentId: s.id,
       createdById: userId,
@@ -315,12 +469,12 @@ async function postPurchase(tx: Tx, shipmentId: string, userId: string, reason: 
 
 export async function updateShipmentDetails(
   id: string,
-  input: { purchasedAt: Date | null; dueDate: Date | null; origin: string; notes: string | null },
+  input: { purchasedAt: Date | null; origin: string; notes: string | null },
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const s = await tx.shipment.findUnique({ where: { id } });
     if (!s) throw new ShipmentError("الشحنة غير موجودة.");
-    // الاستحقاق والملاحظات تبقى قابلة للتعديل بعد الاستلام (السداد قد يتأخر)
+    // بلد المصدر والملاحظات تبقى قابلة للتعديل بعد الاستلام
     if (s.status === "CANCELLED") throw new ShipmentError("الشحنة ملغاة ولا تُعدَّل.");
     if (input.purchasedAt && s.status !== "DRAFT" && shopDay(input.purchasedAt) !== shopDay(s.purchasedAt)) {
       throw new ShipmentError("تاريخ الشراء يُعدَّل في المسودة فقط (سعر صرفه ثبّت التكلفة).");
@@ -329,15 +483,9 @@ export async function updateShipmentDetails(
       where: { id },
       data: {
         ...(s.status === "DRAFT" && input.purchasedAt ? { purchasedAt: input.purchasedAt } : {}),
-        dueDate: input.dueDate,
         origin: input.origin,
         notes: input.notes,
       },
-    });
-    // تاريخ الاستحقاق يظهر في حساب المورد
-    await tx.supplierLedgerEntry.updateMany({
-      where: { shipmentId: id, kind: "PURCHASE", voidedAt: null },
-      data: { dueDate: input.dueDate },
     });
   });
 }
@@ -508,36 +656,4 @@ async function loadForCosts(tx: Tx, id: string) {
   if (s.status === "DRAFT") throw new ShipmentError("أكّدي الشراء قبل تسجيل تكاليف الشحنة.");
   if (!canChangeShipmentCosts(s.status)) throw new ShipmentError("الشحنة ملغاة ولا تُعدَّل.");
   return s;
-}
-
-/** دفعات للموردين مستحقة خلال أيام (للوحة الرئيسية) — فقط لمن رصيده ما زال «علينا». */
-export async function listDueSoon(days = 7) {
-  const limit = new Date(Date.now() + days * 86_400_000);
-  const entries = await prisma.supplierLedgerEntry.findMany({
-    where: { voidedAt: null, dueDate: { lte: limit }, kind: { in: ["PURCHASE", "OPENING_BALANCE"] } },
-    orderBy: { dueDate: "asc" },
-    include: { supplier: { select: { id: true, name: true, currencyCode: true } } },
-  });
-  const balances = await prisma.supplierLedgerEntry.groupBy({
-    by: ["supplierId"],
-    where: { voidedAt: null, supplierId: { in: [...new Set(entries.map((e) => e.supplierId))] } },
-    _sum: { amount: true },
-  });
-  const owed = new Map(balances.map((b) => [b.supplierId, b._sum.amount?.toString() ?? "0"]));
-  const seen = new Set<string>();
-  return entries.flatMap((e) => {
-    const balance = owed.get(e.supplierId) ?? "0";
-    if (seen.has(e.supplierId) || !dec(balance).gt(0) || !e.dueDate) return [];
-    seen.add(e.supplierId);
-    return [
-      {
-        supplierId: e.supplierId,
-        supplierName: e.supplier.name,
-        dueDate: e.dueDate,
-        balance,
-        currencyCode: e.supplier.currencyCode,
-        overdue: e.dueDate < new Date(),
-      },
-    ];
-  });
 }

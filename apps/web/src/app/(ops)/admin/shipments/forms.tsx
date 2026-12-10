@@ -126,7 +126,6 @@ export function DetailsForm({
   id,
   isDraft,
   purchasedAt,
-  dueDate,
   origin,
   notes,
   countries,
@@ -136,7 +135,6 @@ export function DetailsForm({
   id: string;
   isDraft: boolean;
   purchasedAt: string;
-  dueDate: string;
   origin: string;
   notes: string;
   countries: Option[];
@@ -162,14 +160,6 @@ export function DetailsForm({
           defaultValue={purchasedAt}
           disabled={!isDraft}
           hint={isDraft ? undefined : "ثابت بعد تأكيد الشراء"}
-        />
-        <Field
-          label="تاريخ الاستحقاق (للأقساط — اختياري)"
-          name="dueDate"
-          id="dueDate"
-          type="date"
-          dir="ltr"
-          defaultValue={dueDate}
         />
         <SelectField label="بلد المصدر" name="origin" id="origin" defaultValue={origin}>
           {countries.map((c) => (
