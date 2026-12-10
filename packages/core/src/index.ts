@@ -39,4 +39,5 @@ export * from "./store-report";
 export * from "./stock-report";
 export * from "./phone-search";
 export * from "./product-status";
+export * from "./stock-review";
 export * from "./role-catalog";

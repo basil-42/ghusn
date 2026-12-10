@@ -33,6 +33,7 @@ import { countSalesToReview } from "@/lib/sales";
 import { getOpenShift, listLargeShortages, shiftSummary } from "@/lib/shifts";
 import { listDueSoon } from "@/lib/shipments";
 import { countPendingFor } from "@/lib/stock-adjustments";
+import { countLossItems } from "@/lib/stock";
 import { activeCount } from "@/lib/stock-counts";
 import { getGeneralSettings } from "@/lib/settings";
 import { listWallets } from "@/lib/wallets";
@@ -159,15 +160,18 @@ async function OwnerHome({ user, can, period }: { user: User; can: Can; period: 
     // المنصرفات لمن يرى التقارير (D-137)
     can({ report: ["read"] }) ? periodSpending(range, now) : null,
   ]);
-  const [due, priceReview, salesReview, shortages, adjustments, rateStale, returnRequests] = await Promise.all([
-    can({ supplier: ["read"] }) ? listDueSoon(7) : [],
-    can({ price: ["approve"] }) ? countPriceReview() : 0,
-    countSalesToReview(),
-    can({ report: ["read"] }) ? listLargeShortages() : [],
-    can({ stock: ["approve"] }) ? countPendingFor({ id: user.id, role: user.role }) : 0,
-    can({ exchangeRate: ["update"] }) ? isSellingRateStale(now) : false,
-    can({ saleReturn: ["approveLate"] }) ? countPendingReturnRequests() : 0,
-  ]);
+  const [due, priceReview, salesReview, shortages, adjustments, rateStale, returnRequests, lossItems] =
+    await Promise.all([
+      can({ supplier: ["read"] }) ? listDueSoon(7) : [],
+      can({ price: ["approve"] }) ? countPriceReview() : 0,
+      countSalesToReview(),
+      can({ report: ["read"] }) ? listLargeShortages() : [],
+      can({ stock: ["approve"] }) ? countPendingFor({ id: user.id, role: user.role }) : 0,
+      can({ exchangeRate: ["update"] }) ? isSellingRateStale(now) : false,
+      can({ saleReturn: ["approveLate"] }) ? countPendingReturnRequests() : 0,
+      // أصناف تُباع بخسارة بسعر اليوم (D-203) — للمالك
+      user.role === "OWNER" ? countLossItems() : 0,
+    ]);
   const paymentReview = can({ order: ["payment"] }) ? (orders?.paymentReview ?? 0) : 0;
   const seeProfit = can({ report: ["read"] });
 
@@ -179,6 +183,7 @@ async function OwnerHome({ user, can, period }: { user: User; can: Can; period: 
     salesReview && { href: "/admin/sales", text: `${salesReview} فاتورة دون اتصال للمراجعة`, urgent: true },
     shortages.length && { href: "/admin/sales", text: `عجز كبير في ${shortages.length} وردية`, urgent: true },
     priceReview && { href: "/admin/pricing", text: `${priceReview} صنف يحتاج مراجعة سعر`, urgent: false },
+    lossItems && { href: "/admin/stock?f=review", text: `${lossItems} صنف يُباع بخسارة`, urgent: true },
     adjustments && { href: "/admin/stock/adjustments", text: `${adjustments} تسوية مخزون للاعتماد`, urgent: false },
     returnRequests && {
       href: "/admin/return-requests",
