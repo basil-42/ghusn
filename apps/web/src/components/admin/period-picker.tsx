@@ -1,5 +1,6 @@
 import { COMPARE_MODES, REPORT_UNITS, type ReportUnit } from "@ghusn/core";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
 import {
   COMPARE_LABELS,
@@ -21,6 +22,7 @@ export function PeriodPicker({
   keep = {},
   units = REPORT_UNITS,
   compare = true,
+  keepScroll = false,
 }: {
   path: string;
   period: ReportPeriod;
@@ -28,6 +30,8 @@ export function PeriodPicker({
   keep?: Record<string, string | undefined>;
   units?: readonly ReportUnit[];
   compare?: boolean;
+  /** التنقّل لا يرجع الصفحة لأعلاها (المنتقي في وسط الصفحة — كشف المورد D-205) */
+  keepScroll?: boolean;
 }) {
   const cmp = period.compareMode === "prev" ? undefined : period.compareMode;
   const unitHref = (u: ReportUnit) => {
@@ -62,6 +66,7 @@ export function PeriodPicker({
         <nav aria-label="الفترة" className="flex flex-wrap gap-2">
           {units.map((u) => (
             <Link
+              scroll={!keepScroll}
               key={u}
               href={unitHref(u)}
               aria-current={period.unit === u ? "true" : undefined}
@@ -74,7 +79,7 @@ export function PeriodPicker({
       ) : null}
 
       {period.unit === "custom" ? (
-        <form action={path} className="flex flex-wrap items-end gap-2">
+        <Form action={path} scroll={!keepScroll} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="p" value="custom" />
           {cmp ? <input type="hidden" name="cmp" value={cmp} /> : null}
           {Object.entries(keep).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
@@ -99,11 +104,12 @@ export function PeriodPicker({
           <button type="submit" className="min-h-11 rounded-xl bg-primary px-5 font-semibold text-primary-foreground">
             عرض
           </button>
-        </form>
+        </Form>
       ) : (
         <div className="flex items-center gap-2">
           {period.prevAnchor ? (
             <Link
+              scroll={!keepScroll}
               href={anchorHref(period.prevAnchor)}
               aria-label="الفترة السابقة"
               className="grid size-11 place-items-center rounded-full border border-border bg-card hover:border-primary"
@@ -114,6 +120,7 @@ export function PeriodPicker({
           <span className="min-w-0 flex-1 text-center font-bold sm:flex-none sm:px-2">{periodLine(period)}</span>
           {period.nextAnchor ? (
             <Link
+              scroll={!keepScroll}
               href={anchorHref(period.nextAnchor)}
               aria-label="الفترة التالية"
               className="grid size-11 place-items-center rounded-full border border-border bg-card hover:border-primary"
@@ -131,6 +138,7 @@ export function PeriodPicker({
           <nav aria-label="المقارنة" className="flex rounded-xl bg-muted p-1 sm:self-start">
             {COMPARE_MODES.map((m) => (
               <Link
+                scroll={!keepScroll}
                 key={m}
                 href={periodHref(path, { ...period, compareMode: m }, keep)}
                 aria-current={period.compareMode === m ? "true" : undefined}

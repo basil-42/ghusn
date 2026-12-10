@@ -124,8 +124,11 @@ export async function getSupplierStatement(
   const statement = supplierStatement(
     entries.map((e) => ({ ...e, voided: e.voidedAt !== null })),
     range,
-    includeVoided,
+    true,
   );
+  // الملغاة في الفترة: تُعدّ دائماً، وتظهر في الجدول عند الطلب فقط
+  const voidedCount = statement.lines.filter((l) => l.entry.voided).length;
+  const shownLines = includeVoided ? statement.lines : statement.lines.filter((l) => !l.entry.voided);
   const allocation = allocateSupplierPayments(entries.filter((e) => !e.voidedAt));
 
   return {
@@ -160,7 +163,8 @@ export async function getSupplierStatement(
       })),
     unappliedCredit: allocation.unappliedCredit.toString(),
     // الكشف: من الأقدم للأحدث، مع الرصيد بعد كل حركة
-    lines: statement.lines.map(({ entry: e, debit, credit, balance }) => {
+    voidedCount,
+    lines: shownLines.map(({ entry: e, debit, credit, balance }) => {
       const line = byId.get(e.id);
       return {
         id: e.id,

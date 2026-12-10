@@ -1,13 +1,12 @@
 import { dec, reportPeriodParams, shopDay } from "@ghusn/core";
 import { prisma } from "@ghusn/db";
+import { ArrowRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { PageHeader } from "@/components/admin/page-header";
 import { PeriodPicker } from "@/components/admin/period-picker";
 import { PrintButton } from "@/components/admin/print-button";
 import { PrintHeader } from "@/components/admin/print-header";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
 import { formatAmount, formatDateTime, formatShortDate } from "@/lib/format";
@@ -16,8 +15,7 @@ import { safeStatus } from "@/lib/shifts";
 import { COUNTRIES, ENTRY_LABELS, getSupplierStatement } from "@/lib/suppliers";
 import { cn } from "@/lib/utils";
 import { walletPicks } from "@/lib/wallets";
-import { BalanceBadge } from "../balance";
-import { EditSupplierForm, PaymentForm, VoidEntryForm } from "../forms";
+import { PaymentSheet, SupplierMenu, VoidEntryForm } from "../forms";
 
 export const metadata: Metadata = { title: "مورد | غصن" };
 
@@ -90,109 +88,110 @@ export default async function SupplierPage({
   const closeAt = period && !period.partial ? new Date(period.periodEnd.getTime() - 1) : new Date();
   const periodText = period ? periodLine(period) : "كل الحركات";
 
+  const canEdit = roleCan(role, { supplier: ["update"] });
+  const balanceAbs = dec(data.balance).abs().toString();
+  const shownDebts = data.openDebts.slice(0, 4);
+
   return (
-    <div className="print-report flex flex-col gap-6">
+    <div className="print-report flex flex-col gap-5">
       <PrintHeader title={`كشف حساب مورد — ${supplier.name}`} period={`${periodText} · بـ${cur.nameAr}`} />
-      <PageHeader
-        title={supplier.name}
-        back={{ href: "/admin/suppliers", label: "الموردون" }}
-        description={
-          <>
-            {COUNTRIES[supplier.country] ?? supplier.country} · حساب بـ {cur.nameAr}
-            {supplier.phone ? (
-              <>
-                {" · "}
-                <bdi dir="ltr">{supplier.phone}</bdi>
-              </>
-            ) : null}
-          </>
-        }
-        actions={
-          <>
-            <BalanceBadge balance={data.balance} symbol={cur.symbol} decimals={cur.decimals} />
-            <PrintButton />
-          </>
-        }
-      />
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 print:hidden">
-        <Card className="gap-1">
-          <CardDescription>الرصيد بالدولار (بسعر يوم الشراء)</CardDescription>
-          <p dir="ltr" className="text-end text-2xl font-bold tabular-nums">
-            {formatAmount(data.balanceUsd)} $
-          </p>
-        </Card>
-        <Card className="gap-1">
-          <CardDescription>فروقات عملة محققة</CardDescription>
-          <p dir="ltr" className="text-end text-2xl font-bold tabular-nums">
-            {formatAmount(data.realizedFxUsd)} $
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {dec(data.realizedFxUsd).gt(0) ? "ربح" : dec(data.realizedFxUsd).lt(0) ? "خسارة" : "لا فرق"} من سداد بسعر
-            صرف غير سعر الشراء
-          </p>
-        </Card>
-      </section>
-
-      {canPay ? (
-        <Card className="print:hidden">
-          <CardHeader>
-            <CardTitle>تسجيل دفعة</CardTitle>
-            <CardDescription>
-              تُحوَّل للدولار بسعر صرف عملة الدفع في تاريخه. من الخزنة: على الوردية المفتوحة.
-            </CardDescription>
-          </CardHeader>
-          <PaymentForm
-            supplierId={supplier.id}
-            supplierCurrency={cur.code}
-            today={shopDay(new Date())}
-            wallets={wallets}
-            safe={safe ?? { cashWalletId: null, shift: null }}
-            allowOutside={roleCan(role, { supplierPayment: ["outside"] })}
-            currencies={currencies.map((c) => c.code)}
-          />
-        </Card>
-      ) : null}
-
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <h2 className="text-lg font-bold">كشف الحساب</h2>
-          <Link
-            href={voidedHref}
-            aria-pressed={showVoided}
-            className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold hover:border-primary"
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "grid size-5 place-items-center rounded border-2",
-                showVoided ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground",
-              )}
-            >
-              {showVoided ? "✓" : ""}
+      {/* الرأس (D-205): من هو المورد وكم علينا له، والأزرار — النماذج تُفتح في نوافذ */}
+      <header className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 sm:p-6">
+        <Link
+          href="/admin/suppliers"
+          className="inline-flex min-h-9 items-center gap-1.5 self-start text-sm font-semibold text-muted-foreground hover:text-foreground"
+        >
+          <ArrowRight aria-hidden className="size-4" />
+          الموردون
+        </Link>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="font-display text-3xl leading-tight font-bold md:text-4xl">{supplier.name}</h1>
+            <p className="text-sm text-muted-foreground">
+              {COUNTRIES[supplier.country] ?? supplier.country} · حساب بـ{cur.nameAr}
+              {supplier.phone ? (
+                <>
+                  {" · "}
+                  <bdi dir="ltr">{supplier.phone}</bdi>
+                </>
+              ) : null}
+              {supplier.isActive ? null : " · موقوف"}
+            </p>
+          </div>
+          <div className="flex flex-col sm:items-end">
+            <span className="text-sm text-muted-foreground">
+              {dec(data.balance).gt(0) ? "علينا للمورد الآن" : dec(data.balance).lt(0) ? "لنا عند المورد" : "الحساب"}
             </span>
-            إظهار الملغاة
-          </Link>
+            <b dir="ltr" className="text-3xl leading-tight tabular-nums md:text-4xl sm:text-end">
+              {dec(data.balance).isZero() ? "مسدَّد" : money(balanceAbs)}
+            </b>
+            {roleCan(role, { cost: ["read"] }) ? (
+              <span className="text-xs text-muted-foreground">
+                ≈ <bdi dir="ltr">{formatAmount(dec(data.balanceUsd).abs().toString())} $</bdi> بسعر يوم الشراء · فروقات
+                عملة محققة <bdi dir="ltr">{formatAmount(data.realizedFxUsd)} $</bdi>
+              </span>
+            ) : null}
+          </div>
         </div>
+        <div className="flex flex-wrap gap-2 max-sm:*:flex-1">
+          {canPay ? (
+            <PaymentSheet
+              supplierName={supplier.name}
+              supplierId={supplier.id}
+              supplierCurrency={cur.code}
+              today={shopDay(new Date())}
+              wallets={wallets}
+              safe={safe ?? { cashWalletId: null, shift: null }}
+              allowOutside={roleCan(role, { supplierPayment: ["outside"] })}
+              currencies={currencies.map((c) => c.code)}
+            />
+          ) : null}
+          <PrintButton />
+          <SupplierMenu
+            shipmentsHref={`/admin/shipments?supplier=${supplier.id}`}
+            edit={
+              canEdit
+                ? {
+                    supplier: {
+                      id: supplier.id,
+                      name: supplier.name,
+                      country: supplier.country,
+                      phone: supplier.phone,
+                      notes: supplier.notes,
+                      isActive: supplier.isActive,
+                    },
+                    countries: Object.entries(COUNTRIES).map(([value, label]) => ({ value, label })),
+                  }
+                : null
+            }
+          />
+        </div>
+      </header>
 
+      <section className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-4 sm:p-6 print:border-0 print:p-0">
         <div className="flex flex-col gap-3 print:hidden">
-          <nav aria-label="فترة الكشف" className="flex flex-wrap gap-2">
-            {STATEMENT_UNITS.map(([u, label]) => (
-              <Link
-                key={u}
-                href={unitHref(u)}
-                aria-current={activeUnit === u ? "true" : undefined}
-                className={cn(
-                  "flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold whitespace-nowrap",
-                  activeUnit === u
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card hover:border-primary",
-                )}
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="me-2 text-xl font-bold">كشف الحساب</h2>
+            <nav aria-label="فترة الكشف" className="flex flex-wrap gap-2">
+              {STATEMENT_UNITS.map(([u, label]) => (
+                <Link
+                  key={u}
+                  href={unitHref(u)}
+                  scroll={false}
+                  aria-current={activeUnit === u ? "true" : undefined}
+                  className={cn(
+                    "flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold whitespace-nowrap",
+                    activeUnit === u
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card hover:border-primary",
+                  )}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          </div>
           {period ? (
             <PeriodPicker
               path={path}
@@ -200,54 +199,39 @@ export default async function SupplierPage({
               units={[period.unit]}
               compare={false}
               keep={{ voided: voidedParam }}
+              keepScroll
             />
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Card className="gap-1 p-4">
-            <span className="text-sm text-muted-foreground">
-              {period ? `رصيد أول الفترة (${fromLabel})` : "رصيد أول الحساب"}
-            </span>
-            <b dir="ltr" className="text-end text-xl tabular-nums">
-              {amount(data.opening)}
-            </b>
-          </Card>
-          <Card className="gap-1 p-4">
-            <span className="text-sm text-muted-foreground">علينا خلال الفترة · {data.debitCount}</span>
-            <b dir="ltr" className="text-end text-xl tabular-nums">
-              {amount(data.debitTotal)}
-            </b>
-          </Card>
-          <Card className="gap-1 p-4">
-            <span className="text-sm text-muted-foreground">دفعنا خلال الفترة · {data.creditCount}</span>
-            <b dir="ltr" className="text-end text-xl text-forest tabular-nums">
-              {amount(data.creditTotal)}
-            </b>
-          </Card>
-          <Card className="gap-1 border-gold/50 bg-gold/10 p-4">
-            <span className="text-sm text-muted-foreground">الرصيد الختامي ({formatShortDate(closeAt)})</span>
-            <b dir="ltr" className="text-end text-xl tabular-nums">
-              {money(data.closing)}
-            </b>
-            <span className="text-xs text-muted-foreground">{owedLabel(data.closing)}</span>
-          </Card>
-        </div>
-
-        {data.openDebts.length > 0 || dec(data.unappliedCredit).gt(0) ? (
-          <Card className="gap-2 p-4 print:hidden">
-            <b>{data.openDebts.length > 0 ? "عليها متبقٍ" : "دفعة مقدّمة"}</b>
-            {data.openDebts.length > 0 ? (
+        <div className={cn("grid grid-cols-1 gap-3", data.openDebts.length > 0 && "lg:grid-cols-[2fr_1fr]")}>
+          <div className="grid grid-cols-2 gap-3">
+            <Figure
+              label={period ? `رصيد أول الفترة (${fromLabel})` : "رصيد أول الحساب"}
+              value={amount(data.opening)}
+            />
+            <Figure label={`علينا خلال الفترة · ${data.debitCount}`} value={amount(data.debitTotal)} />
+            <Figure label={`دفعنا خلال الفترة · ${data.creditCount}`} value={amount(data.creditTotal)} tone="pay" />
+            <Figure
+              label={`الرصيد الختامي (${formatShortDate(closeAt)})`}
+              value={money(dec(data.closing).abs().toString())}
+              note={owedLabel(data.closing)}
+              tone="close"
+            />
+          </div>
+          {data.openDebts.length > 0 ? (
+            <div className="flex flex-col gap-1 rounded-2xl border border-border p-4 text-sm print:hidden">
+              <b>شحنات عليها متبقٍ</b>
               <ul className="flex flex-col">
-                {data.openDebts.map((d) => (
+                {shownDebts.map((d) => (
                   <li
                     key={d.id}
-                    className="flex items-center justify-between gap-3 border-b border-border py-2 last:border-0"
+                    className="flex items-center justify-between gap-3 border-b border-border py-1.5 last:border-0"
                   >
                     {d.shipment ? (
                       <Link
                         href={`/admin/shipments/${d.shipment.id}`}
-                        className="font-semibold underline-offset-4 hover:underline"
+                        className="font-semibold underline decoration-sage underline-offset-4"
                       >
                         <bdi dir="ltr">{d.shipment.number}</bdi>
                       </Link>
@@ -255,19 +239,24 @@ export default async function SupplierPage({
                       <span>{ENTRY_LABELS[d.kind]}</span>
                     )}
                     <span dir="ltr" className="tabular-nums">
-                      {money(d.remaining)}
+                      {amount(d.remaining)}
                     </span>
                   </li>
                 ))}
               </ul>
-            ) : null}
-            {dec(data.unappliedCredit).gt(0) ? (
-              <p className="text-sm">
-                دفعنا أكثر مما علينا بـ <bdi dir="ltr">{money(data.unappliedCredit)}</bdi> — تُخصم من الشحنة القادمة.
-              </p>
-            ) : null}
-            <p className="text-xs text-muted-foreground">الدفعات تُوزَّع على الشحنات من الأقدم أولاً.</p>
-          </Card>
+              <span className="text-xs text-muted-foreground">
+                {data.openDebts.length > shownDebts.length
+                  ? `و${data.openDebts.length - shownDebts.length} أخرى · `
+                  : ""}
+                الدفعات تُوزَّع من الأقدم · المجموع = الرصيد الحالي
+              </span>
+            </div>
+          ) : null}
+        </div>
+        {dec(data.unappliedCredit).gt(0) ? (
+          <p className="text-sm print:hidden">
+            دفعنا أكثر مما علينا بـ <bdi dir="ltr">{money(data.unappliedCredit)}</bdi> — تُخصم من الشحنة القادمة.
+          </p>
         ) : null}
 
         {lines.length === 0 ? (
@@ -369,7 +358,11 @@ export default async function SupplierPage({
                     <div className="text-end">
                       <b
                         dir="ltr"
-                        className={cn("block tabular-nums", l.credit && "text-forest", l.voided && "line-through")}
+                        className={cn(
+                          "block whitespace-nowrap tabular-nums",
+                          l.credit && "text-forest",
+                          l.voided && "line-through",
+                        )}
                       >
                         {l.debit ? `+ ${amount(l.debit)}` : `− ${amount(l.credit ?? "0")}`}
                       </b>
@@ -395,30 +388,29 @@ export default async function SupplierPage({
           </>
         )}
 
+        {data.voidedCount > 0 ? (
+          <p className="text-sm text-muted-foreground print:hidden">
+            {data.voidedCount === 1
+              ? "حركة واحدة ملغاة"
+              : data.voidedCount === 2
+                ? "حركتان ملغاتان"
+                : `${data.voidedCount} حركات ملغاة`}{" "}
+            في هذه الفترة (سُجّلت بالخطأ ثم أُلغيت، ولا تدخل الرصيد) —{" "}
+            <Link
+              href={voidedHref}
+              scroll={false}
+              className="font-semibold text-foreground underline underline-offset-4"
+            >
+              {showVoided ? "إخفاء" : "عرض"}
+            </Link>
+          </p>
+        ) : null}
+
         <div className="hidden justify-between gap-8 pt-10 text-sm print:flex">
           <span className="flex-1 border-t border-foreground pt-2">توقيع غصن</span>
           <span className="flex-1 border-t border-foreground pt-2">توقيع المورد بالمطابقة</span>
         </div>
       </section>
-
-      {roleCan(role, { supplier: ["update"] }) ? (
-        <Card className="print:hidden">
-          <CardHeader>
-            <CardTitle>بيانات المورد</CardTitle>
-          </CardHeader>
-          <EditSupplierForm
-            supplier={{
-              id: supplier.id,
-              name: supplier.name,
-              country: supplier.country,
-              phone: supplier.phone,
-              notes: supplier.notes,
-              isActive: supplier.isActive,
-            }}
-            countries={Object.entries(COUNTRIES).map(([value, label]) => ({ value, label }))}
-          />
-        </Card>
-      ) : null}
     </div>
   );
 }
@@ -458,13 +450,30 @@ function Describe({ line: l }: { line: Line }) {
           .filter(Boolean)
           .join(" · ")}
       </span>
-      {l.note ? <span className="text-xs print:hidden">{l.note}</span> : null}
+      {l.note && l.note !== l.shipment?.number ? <span className="text-xs print:hidden">{l.note}</span> : null}
       {l.voided ? (
         <span className="text-xs text-destructive">
           ملغاة {formatDateTime(l.voided.at)}
           {l.voided.by ? ` · ${l.voided.by}` : ""} — {l.voided.reason}
         </span>
       ) : null}
+    </div>
+  );
+}
+
+function Figure({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: "pay" | "close" }) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-0.5 rounded-2xl border border-border p-4",
+        tone === "close" && "border-gold/50 bg-gold/10",
+      )}
+    >
+      <span className="text-sm text-muted-foreground">{label}</span>
+      <b dir="ltr" className={cn("text-end text-xl tabular-nums sm:text-2xl", tone === "pay" && "text-forest")}>
+        {value}
+      </b>
+      {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
     </div>
   );
 }
