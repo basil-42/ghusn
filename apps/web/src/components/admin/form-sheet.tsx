@@ -23,12 +23,17 @@ export function FormSheet({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
+    if (open && !d.open) {
+      d.showModal();
+      // المتصفح يضع التركيز على أول زر (✕) فيظهر حوله إطار؛ التركيز على النافذة نفسها بدلاً منه
+      // (لوحة المفاتيح تبدأ منها بـ Tab، ولا تُفتح لوحة كتابة الجوال تلقائياً)
+      panel.current?.focus();
+    } else if (!open && d.open) d.close();
   }, [open]);
 
   return (
@@ -49,7 +54,11 @@ export function FormSheet({
       )}
     >
       {open ? (
-        <div className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 max-sm:rounded-b-none max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div
+          ref={panel}
+          tabIndex={-1}
+          className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 outline-none max-sm:rounded-b-none max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        >
           <div className="flex items-center justify-between gap-3">
             <h2 id={titleId} className="text-lg font-bold">
               {title}

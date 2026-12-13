@@ -1,4 +1,4 @@
-import { COMPARE_MODES, REPORT_UNITS, type ReportUnit } from "@ghusn/core";
+import { COMPARE_MODES, REPORT_UNITS, shopDay, type ReportUnit } from "@ghusn/core";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -37,8 +37,15 @@ export function PeriodPicker({
   const unitHref = (u: ReportUnit) => {
     const q = new URLSearchParams();
     q.set("p", u);
-    // نفس اليوم المرجعي: من شهر ديسمبر إلى أسبوعه الأول، لا إلى اليوم
-    if (u !== "custom") q.set("d", period.unit === "custom" ? period.toDay : period.anchor);
+    // الفترة الجارية ← اليوم نفسه («اليوم» من شهر ديسمبر = اليوم، لا 1 ديسمبر)؛ فترة سابقة ← يومها المرجعي
+    const today = shopDay(new Date());
+    const ref =
+      period.fromDay <= today && today <= period.toDay
+        ? today
+        : period.unit === "custom"
+          ? period.toDay
+          : period.anchor;
+    if (u !== "custom") q.set("d", ref);
     else {
       q.set("from", period.fromDay);
       q.set("to", period.toDay);
