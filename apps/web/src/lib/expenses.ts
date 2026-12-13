@@ -1,4 +1,4 @@
-import { dec, roundMoney, shopDay, toUsdExact } from "@ghusn/core";
+import { dec, effectiveRate, expenseSummary, roundMoney, shopDay, toUsdExact } from "@ghusn/core";
 import { prisma } from "@ghusn/db";
 import { coverageError } from "./wallets";
 import { roleCan } from "./auth/permissions";
@@ -114,33 +114,131 @@ export async function voidExpense(id: string, reason: string, userId: string): P
   });
 }
 
-/** قائمة المصاريف لشهر؛ الموظفة ترى ما سجّلته فقط. */
-export async function listExpenses(range: { start: Date; end: Date }, onlyUserId?: string) {
-  const rows = await prisma.expense.findMany({
-    where: { spentAt: { gte: range.start, lt: range.end }, ...(onlyUserId ? { createdById: onlyUserId } : {}) },
-    orderBy: { spentAt: "desc" },
-    include: {
-      category: { select: { name: true } },
-      wallet: { select: { name: true } },
-      createdBy: { select: { name: true } },
-      voidedBy: { select: { name: true } },
+export interface ExpenseQuery {
+  start: Date;
+  end: Date;
+  /** الموظفة ترى ما سجّلته فقط */
+  onlyUserId?: string;
+  categoryId?: string;
+  walletId?: string;
+  /** بحث في الملاحظة أو رقم المصروف */
+  q?: string;
+  /** للمقارنة: الفترة السابقة (إجمالي الدولار فقط) */
+  compare?: { start: Date; end: Date } | null;
+}
+
+/**
+ * صفحة المصاريف (D-207): المصاريف في الفترة بعد الفلاتر، والملخص (الإجمالي، الأقسام، المحافظ) من كل
+ * مصاريف الفترة قبل فلتر القسم والمحفظة والبحث — فالأشرطة والعدّادات لا تتغير بالفلتر — وإجمالي الفترة
+ * السابقة للمقارنة. الجنيه: مبلغه كما هو، وغيره بسعر الجنيه يوم دفعه.
+ */
+export async function listExpenses(query: ExpenseQuery) {
+  const base = {
+    spentAt: { gte: query.start, lt: query.end },
+    ...(query.onlyUserId ? { createdById: query.onlyUserId } : {}),
+  };
+  const [rows, rates, previous] = await Promise.all([
+    prisma.expense.findMany({
+      where: base,
+      orderBy: [{ spentAt: "desc" }, { createdAt: "desc" }],
+      include: {
+        category: { select: { name: true } },
+        wallet: { select: { name: true } },
+        createdBy: { select: { name: true } },
+        voidedBy: { select: { name: true } },
+      },
+    }),
+    prisma.exchangeRate.findMany({
+      where: { currencyCode: "SDG", effectiveAt: { lte: query.end } },
+      orderBy: { effectiveAt: "desc" },
+      select: { currencyCode: true, effectiveAt: true, unitsPerUsd: true, source: true },
+    }),
+    query.compare
+      ? prisma.expense.aggregate({
+          where: {
+            voidedAt: null,
+            spentAt: { gte: query.compare.start, lt: query.compare.end },
+            ...(query.onlyUserId ? { createdById: query.onlyUserId } : {}),
+          },
+          _sum: { amountUsd: true },
+        })
+      : null,
+  ]);
+  const rateEntries = rates.map((r) => ({ ...r, unitsPerUsd: r.unitsPerUsd.toString() }));
+  const sdgPerUsd = (at: Date) => effectiveRate(rateEntries, "SDG", at)?.unitsPerUsd ?? null;
+  const summary = expenseSummary(
+    rows.map((e) => ({
+      categoryId: e.categoryId,
+      categoryName: e.category.name,
+      walletId: e.walletId,
+      walletName: e.wallet.name,
+      currencyCode: e.currencyCode,
+      amount: e.amount.toString(),
+      amountUsd: e.amountUsd.toString(),
+      sdgPerUsd: sdgPerUsd(e.spentAt),
+      voided: e.voidedAt !== null,
+    })),
+  );
+
+  const q = query.q?.trim().toLowerCase() ?? "";
+  const filtered = rows.filter(
+    (e) =>
+      (!query.categoryId || e.categoryId === query.categoryId) &&
+      (!query.walletId || e.walletId === query.walletId) &&
+      (!q || e.number.toLowerCase().includes(q) || (e.note ?? "").toLowerCase().includes(q)),
+  );
+
+  return {
+    summary: {
+      count: summary.count,
+      totalUsd: summary.totalUsd.toFixed(2),
+      totalSdg: summary.totalSdg.toFixed(0),
+      previousUsd: previous ? (previous._sum.amountUsd?.toString() ?? "0") : null,
+      byCategory: summary.byCategory.map((c) => ({
+        id: c.id,
+        name: c.name,
+        count: c.count,
+        usd: c.usd.toFixed(2),
+        sdg: c.sdg.toFixed(0),
+        share: c.share.toFixed(4),
+      })),
+      byWallet: summary.byWallet.map((w) => ({
+        id: w.id,
+        name: w.name,
+        currencyCode: w.currencyCode,
+        amount: w.amount.toFixed(2),
+        count: w.count,
+      })),
     },
+    voidedCount: filtered.filter((e) => e.voidedAt).length,
+    rows: filtered.map((e) => ({
+      id: e.id,
+      number: e.number,
+      categoryId: e.categoryId,
+      category: e.category.name,
+      amount: e.amount.toString(),
+      currencyCode: e.currencyCode,
+      amountUsd: e.amountUsd.toString(),
+      walletName: e.wallet.name,
+      spentAt: e.spentAt,
+      note: e.note,
+      hasAttachment: !!e.attachmentKey,
+      createdBy: e.createdBy?.name ?? null,
+      fromShift: !!e.shiftId,
+      voided: e.voidedAt ? { by: e.voidedBy?.name ?? null, reason: e.voidReason } : null,
+    })),
+  };
+}
+
+/** آخر الأقسام التي سجّل فيها المستخدم (أزرار سريعة في نموذج المصروف). */
+export async function recentExpenseCategoryIds(userId: string, limit = 4): Promise<string[]> {
+  const recent = await prisma.expense.findMany({
+    where: { createdById: userId, voidedAt: null },
+    orderBy: { createdAt: "desc" },
+    take: 40,
+    select: { categoryId: true },
   });
-  return rows.map((e) => ({
-    id: e.id,
-    number: e.number,
-    category: e.category.name,
-    amount: e.amount.toString(),
-    currencyCode: e.currencyCode,
-    amountUsd: e.amountUsd.toString(),
-    walletName: e.wallet.name,
-    spentAt: e.spentAt,
-    note: e.note,
-    hasAttachment: !!e.attachmentKey,
-    createdBy: e.createdBy?.name ?? null,
-    fromShift: !!e.shiftId,
-    voided: e.voidedAt ? { by: e.voidedBy?.name ?? null, reason: e.voidReason } : null,
-  }));
+  return [...new Set(recent.map((r) => r.categoryId))].slice(0, limit);
 }
 
 export async function getExpenseAttachment(id: string) {

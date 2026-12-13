@@ -214,7 +214,7 @@ export function navFor(role: unknown): NavModel {
 export function quickActionsFor(role: unknown): QuickAction[] {
   const all: (QuickAction & { permission: Permissions })[] = [
     { href: "/pos", label: "بيع جديد", permission: { pos: ["sell"] } },
-    { href: "/admin/expenses#new", label: "مصروف", permission: { expense: ["create"] } },
+    { href: "/admin/expenses?new=1", label: "مصروف", permission: { expense: ["create"] } },
     { href: "/admin/stock/adjustments/new", label: "تسوية مخزون", permission: { stock: ["adjust"] } },
     { href: "/admin/products/new", label: "منتج", permission: { product: ["create"] } },
     { href: "/admin/shipments/new", label: "شحنة", permission: { shipment: ["create"] } },
