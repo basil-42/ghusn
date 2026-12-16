@@ -1,7 +1,9 @@
 "use client";
 
 import { Ban, Landmark, PackageOpen } from "lucide-react";
-import { useActionState } from "react";
+import { useRouter } from "next/navigation";
+import { createContext, use, useActionState } from "react";
+import { autoNextEnabled } from "./auto-next";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, useConfirmForm, type ConfirmContent } from "@/components/ui/confirm-dialog";
@@ -25,6 +27,9 @@ const field = "flex min-w-0 flex-col gap-1";
 // الرسالة تظهر حتى لو اختفى النموذج (تغيّرت الحالة فلم يعد هذا الإجراء متاحاً)
 const transition = withToast(transitionAction);
 
+/** الطلب التالي في العرض المقسوم (D-209) — يُفتح بعد نجاح أي انتقال إن كان «التالي تلقائياً» مفعّلاً. */
+const NextContext = createContext<string | null>(null);
+
 /** نموذج انتقال واحد: زر وحقول اختيارية؛ الخادم يتحقق من كل شيء (transitionOrder). */
 function Step({
   id,
@@ -41,7 +46,14 @@ function Step({
   confirm?: ConfirmContent;
   children?: React.ReactNode;
 }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(transition, {});
+  const next = use(NextContext);
+  const router = useRouter();
+  // الانتقال للتالي داخل الإجراء نفسه: بعد نجاحه تتغيّر حالة الطلب فيختفي هذا النموذج قبل أي useEffect
+  const [state, action, pending] = useActionState<FormState, FormData>(async (prev, data) => {
+    const result = await transition(prev, data);
+    if (result.success && next && autoNextEnabled()) router.push(next, { scroll: false });
+    return result;
+  }, {});
   const ask = useConfirmForm(action, state, pending);
   return (
     <form
@@ -80,6 +92,7 @@ export function OrderActions({
   number,
   total,
   lines,
+  nextHref = null,
 }: {
   id: string;
   status: Status;
@@ -97,6 +110,8 @@ export function OrderActions({
   total: string;
   /** الأصناف للملخص («عطر ليالي 50مل» × 1). */
   lines: { label: string; qty: string }[];
+  /** العرض المقسوم: الطلب التالي بعد الإجراء */
+  nextHref?: string | null;
 }) {
   const num = <bdi dir="ltr">{number}</bdi>;
   const items = lines.map((l) => ({ label: l.label, value: `× ${l.qty}` }));
@@ -143,115 +158,117 @@ export function OrderActions({
   ) : null;
 
   return (
-    <div className="flex flex-col gap-3">
-      {status === "AWAITING_PAYMENT" ? (
-        <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
-          بانتظار تحويل العميل ورفع الإشعار من صفحة المتابعة. يُلغى تلقائياً عند انتهاء المهلة.
-        </p>
-      ) : null}
-      {status === "PAYMENT_REVIEW" && pendingProofId && canReviewPayment ? (
-        <>
+    <NextContext value={nextHref}>
+      <div className="flex flex-col gap-3">
+        {status === "AWAITING_PAYMENT" ? (
+          <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
+            بانتظار تحويل العميل ورفع الإشعار من صفحة المتابعة. يُلغى تلقائياً عند انتهاء المهلة.
+          </p>
+        ) : null}
+        {status === "PAYMENT_REVIEW" && pendingProofId && canReviewPayment ? (
+          <>
+            <Step
+              id={id}
+              to="CONFIRMED"
+              label="المبلغ وصل — تأكيد الطلب"
+              confirm={{
+                icon: Landmark,
+                title: <>اعتماد دفعة بنكك للطلب {num}؟</>,
+                description: "افتحي تطبيق بنكك الخاص بالمحل وقارني التحويل بهذه الأرقام قبل الاعتماد.",
+                summary: [
+                  { label: "المبلغ المطلوب", value: total },
+                  // الإشعارات الجديدة بلا رقم عملية (D-188): المطابقة برقم الطلب في ملاحظة التحويل
+                  proofReference
+                    ? { label: "رقم العملية في الإشعار", value: <bdi dir="ltr">{proofReference}</bdi> }
+                    : { label: "ملاحظة التحويل", value: num },
+                ],
+                acknowledge: "طابقتُ المبلغ والإشعار مع كشف بنكك",
+                irreversible: "يُسجَّل المبلغ في محفظة بنكك ويُؤكَّد الطلب.",
+                confirmLabel: "اعتماد الدفع",
+                pendingLabel: "جارٍ الاعتماد…",
+              }}
+            >
+              <input type="hidden" name="proofId" value={pendingProofId} />
+              <p className="text-sm text-muted-foreground">
+                طابقي المبلغ وصورة الإشعار مع كشف بنكك أولاً. يُسجَّل المبلغ في محفظة بنكك.
+              </p>
+            </Step>
+            <Step id={id} to="AWAITING_PAYMENT" label="الإشعار غير مطابق — رفض" variant="outline">
+              <input type="hidden" name="proofId" value={pendingProofId} />
+              <label className={field}>
+                <span className="text-sm font-semibold">السبب (يراه العميل)</span>
+                <Input name="reason" required maxLength={300} placeholder="مثال: المبلغ لم يصل بعد / المبلغ ناقص" />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                يبقى الطلب محجوزاً ويُطلب من العميل إشعار صحيح (مهلة 12 ساعة على الأقل).
+              </p>
+            </Step>
+          </>
+        ) : null}
+        {status === "PAYMENT_REVIEW" && !canReviewPayment ? (
+          <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
+            مراجعة إشعار بنكك للمديرة أو المالك.
+          </p>
+        ) : null}
+        {status === "NEW" ? <Step id={id} to="CONFIRMED" label="تأكيد الطلب" /> : null}
+        {status === "CONFIRMED" ? (
           <Step
             id={id}
-            to="CONFIRMED"
-            label="المبلغ وصل — تأكيد الطلب"
+            to="PREPARING"
+            label="بدء التجهيز"
             confirm={{
-              icon: Landmark,
-              title: <>اعتماد دفعة بنكك للطلب {num}؟</>,
-              description: "افتحي تطبيق بنكك الخاص بالمحل وقارني التحويل بهذه الأرقام قبل الاعتماد.",
-              summary: [
-                { label: "المبلغ المطلوب", value: total },
-                // الإشعارات الجديدة بلا رقم عملية (D-188): المطابقة برقم الطلب في ملاحظة التحويل
-                proofReference
-                  ? { label: "رقم العملية في الإشعار", value: <bdi dir="ltr">{proofReference}</bdi> }
-                  : { label: "ملاحظة التحويل", value: num },
-              ],
-              acknowledge: "طابقتُ المبلغ والإشعار مع كشف بنكك",
-              irreversible: "يُسجَّل المبلغ في محفظة بنكك ويُؤكَّد الطلب.",
-              confirmLabel: "اعتماد الدفع",
-              pendingLabel: "جارٍ الاعتماد…",
+              icon: PackageOpen,
+              title: <>بدء تجهيز الطلب {num}؟</>,
+              description: "تُخصم هذه الأصناف من المخزون الآن، ولا يُعدَّل الطلب بعدها.",
+              summary: items,
+              confirmLabel: "بدء التجهيز",
+              pendingLabel: "جارٍ البدء…",
             }}
           >
-            <input type="hidden" name="proofId" value={pendingProofId} />
-            <p className="text-sm text-muted-foreground">
-              طابقي المبلغ وصورة الإشعار مع كشف بنكك أولاً. يُسجَّل المبلغ في محفظة بنكك.
-            </p>
+            <p className="text-sm text-muted-foreground">تُخصم الأصناف من المخزون الآن، ولا يُعدَّل الطلب بعدها.</p>
           </Step>
-          <Step id={id} to="AWAITING_PAYMENT" label="الإشعار غير مطابق — رفض" variant="outline">
-            <input type="hidden" name="proofId" value={pendingProofId} />
+        ) : null}
+        {/* «بانتظار موافقة الصورة» حالة ملغاة (D-99): طلب قديم فيها يُكمَل مباشرة */}
+        {status === "PREPARING" || status === "AWAITING_PHOTO_APPROVAL" ? (
+          <Step id={id} to="READY" label="الطلب جاهز" />
+        ) : null}
+        {status === "READY" && fulfillment === "DELIVERY" ? (
+          <Step id={id} to="OUT_FOR_DELIVERY" label="سُلِّم لشركة التوصيل">
             <label className={field}>
-              <span className="text-sm font-semibold">السبب (يراه العميل)</span>
-              <Input name="reason" required maxLength={300} placeholder="مثال: المبلغ لم يصل بعد / المبلغ ناقص" />
+              <span className="text-sm font-semibold">رقم الشحنة عند شركة التوصيل (اختياري)</span>
+              <Input name="courierRef" maxLength={60} dir="ltr" />
             </label>
-            <p className="text-xs text-muted-foreground">
-              يبقى الطلب محجوزاً ويُطلب من العميل إشعار صحيح (مهلة 12 ساعة على الأقل).
-            </p>
           </Step>
-        </>
-      ) : null}
-      {status === "PAYMENT_REVIEW" && !canReviewPayment ? (
-        <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
-          مراجعة إشعار بنكك للمديرة أو المالك.
-        </p>
-      ) : null}
-      {status === "NEW" ? <Step id={id} to="CONFIRMED" label="تأكيد الطلب" /> : null}
-      {status === "CONFIRMED" ? (
-        <Step
-          id={id}
-          to="PREPARING"
-          label="بدء التجهيز"
-          confirm={{
-            icon: PackageOpen,
-            title: <>بدء تجهيز الطلب {num}؟</>,
-            description: "تُخصم هذه الأصناف من المخزون الآن، ولا يُعدَّل الطلب بعدها.",
-            summary: items,
-            confirmLabel: "بدء التجهيز",
-            pendingLabel: "جارٍ البدء…",
-          }}
-        >
-          <p className="text-sm text-muted-foreground">تُخصم الأصناف من المخزون الآن، ولا يُعدَّل الطلب بعدها.</p>
-        </Step>
-      ) : null}
-      {/* «بانتظار موافقة الصورة» حالة ملغاة (D-99): طلب قديم فيها يُكمَل مباشرة */}
-      {status === "PREPARING" || status === "AWAITING_PHOTO_APPROVAL" ? (
-        <Step id={id} to="READY" label="الطلب جاهز" />
-      ) : null}
-      {status === "READY" && fulfillment === "DELIVERY" ? (
-        <Step id={id} to="OUT_FOR_DELIVERY" label="سُلِّم لشركة التوصيل">
-          <label className={field}>
-            <span className="text-sm font-semibold">رقم الشحنة عند شركة التوصيل (اختياري)</span>
-            <Input name="courierRef" maxLength={60} dir="ltr" />
-          </label>
-        </Step>
-      ) : null}
-      {status === "READY" && fulfillment === "PICKUP" ? (
-        <Step id={id} to="DELIVERED" label="استلمه العميل ودفع">
-          <label className={field}>
-            <span className="text-sm font-semibold">طريقة الدفع</span>
-            <NativeSelect name="channel" defaultValue="CASH">
-              <option value="CASH">نقداً (يدخل درج ورديتك)</option>
-              <option value="BANKAK">بنكك</option>
-            </NativeSelect>
-          </label>
-          <label className={field}>
-            <span className="text-sm font-semibold">رقم عملية بنكك (اختياري)</span>
-            <Input name="reference" maxLength={60} dir="ltr" />
-          </label>
-        </Step>
-      ) : null}
-      {status === "OUT_FOR_DELIVERY" ? (
-        <>
-          <Step id={id} to="DELIVERED" label="تم التسليم">
-            <p className="text-sm text-muted-foreground">
-              المبلغ يُسجَّل في محفظة «شركة التوصيل» حتى تحوّله الشركة للمحل.
-            </p>
+        ) : null}
+        {status === "READY" && fulfillment === "PICKUP" ? (
+          <Step id={id} to="DELIVERED" label="استلمه العميل ودفع">
+            <label className={field}>
+              <span className="text-sm font-semibold">طريقة الدفع</span>
+              <NativeSelect name="channel" defaultValue="CASH">
+                <option value="CASH">نقداً (يدخل درج ورديتك)</option>
+                <option value="BANKAK">بنكك</option>
+              </NativeSelect>
+            </label>
+            <label className={field}>
+              <span className="text-sm font-semibold">رقم عملية بنكك (اختياري)</span>
+              <Input name="reference" maxLength={60} dir="ltr" />
+            </label>
           </Step>
-          <Step id={id} to="READY" label="تعذّر التسليم — يعود جاهزاً" variant="outline">
-            <Reason placeholder="مثال: المستلم لم يرد — موعد جديد غداً" />
-          </Step>
-        </>
-      ) : null}
-      {status !== "DELIVERED" && status !== "CANCELLED" ? cancel : null}
-    </div>
+        ) : null}
+        {status === "OUT_FOR_DELIVERY" ? (
+          <>
+            <Step id={id} to="DELIVERED" label="تم التسليم">
+              <p className="text-sm text-muted-foreground">
+                المبلغ يُسجَّل في محفظة «شركة التوصيل» حتى تحوّله الشركة للمحل.
+              </p>
+            </Step>
+            <Step id={id} to="READY" label="تعذّر التسليم — يعود جاهزاً" variant="outline">
+              <Reason placeholder="مثال: المستلم لم يرد — موعد جديد غداً" />
+            </Step>
+          </>
+        ) : null}
+        {status !== "DELIVERED" && status !== "CANCELLED" ? cancel : null}
+      </div>
+    </NextContext>
   );
 }

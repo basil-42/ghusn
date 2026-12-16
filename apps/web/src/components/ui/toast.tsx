@@ -14,6 +14,13 @@ import { cn } from "@/lib/utils";
 interface Toast {
   id: number;
   message: string;
+  /** زر بجانب الرسالة («تراجع» D-209) — الرسالة تبقى أطول ليُضغط */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void | Promise<void>;
 }
 
 const DURATION_MS = 3500;
@@ -22,11 +29,14 @@ let nextId = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export function toast(message: string) {
+/** مدة الرسالة التي معها «تراجع»: وقت كافٍ لملاحظة الخطأ (D-209). */
+const ACTION_DURATION_MS = 10_000;
+
+export function toast(message: string, action?: ToastAction) {
   const id = nextId++;
-  toasts = [...toasts.slice(-2), { id, message }];
+  toasts = [...toasts.slice(-2), { id, message, action }];
   emit();
-  setTimeout(() => dismiss(id), DURATION_MS);
+  setTimeout(() => dismiss(id), action ? ACTION_DURATION_MS : DURATION_MS);
 }
 
 function dismiss(id: number) {
@@ -83,6 +93,18 @@ export function Toaster() {
         >
           <CheckCircle2 aria-hidden className="size-4 shrink-0 text-sand" />
           <span className="min-w-0">{t.message}</span>
+          {t.action ? (
+            <button
+              type="button"
+              onClick={() => {
+                dismiss(t.id);
+                void t.action?.run();
+              }}
+              className="shrink-0 rounded-lg px-2 py-1 font-bold text-sand underline underline-offset-4 hover:bg-ivory/10"
+            >
+              {t.action.label}
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label="إغلاق"

@@ -801,6 +801,29 @@ export async function restoreProduct(id: string, showInStore: boolean): Promise<
   return count > 0;
 }
 
+/**
+ * إظهار/إخفاء منتجات في المتجر دفعة واحدة (D-209): منتجات البيع النشطة غير المؤرشفة فقط، وما حالته
+ * كالمطلوب أصلاً لا يُلمس. يعيد ما تغيّر فعلاً (للتدقيق و«تراجع»).
+ */
+export async function setProductsWebVisible(
+  ids: string[],
+  visible: boolean,
+): Promise<{ id: string; nameAr: string }[]> {
+  return prisma.$transaction(async (tx) => {
+    const targets = await tx.product.findMany({
+      where: { id: { in: ids }, deletedAt: null, isActive: true, type: "STOCK", isWebVisible: !visible },
+      select: { id: true, nameAr: true },
+    });
+    if (targets.length) {
+      await tx.product.updateMany({
+        where: { id: { in: targets.map((t) => t.id) } },
+        data: { isWebVisible: visible },
+      });
+    }
+    return targets;
+  });
+}
+
 /** أرشفة (حذف منطقي) — يختفي من القوائم ويبقى في السجلات. */
 export async function archiveProduct(id: string): Promise<void> {
   await prisma.product.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date(), isActive: false } });

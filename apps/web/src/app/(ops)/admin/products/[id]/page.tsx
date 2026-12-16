@@ -22,6 +22,7 @@ import { ProductForm } from "../product-form";
 import { PricingCard } from "../pricing-card";
 import { ProductImages } from "../product-images";
 import { PageHeader } from "@/components/admin/page-header";
+import { TrackRecent } from "@/components/admin/track-recent";
 import { StoreLinkActions } from "@/components/admin/store-link-actions";
 import { Button } from "@/components/ui/button";
 import { siteUrl } from "@/lib/site";
@@ -54,6 +55,11 @@ export default async function ProductPage({
 
   return (
     <div className="flex flex-col gap-6">
+      <TrackRecent
+        href={`/admin/products/${product.id}`}
+        title={product.nameAr}
+        sub={`${product.category.nameAr} · منتج`}
+      />
       <PageHeader
         title={product.nameAr}
         back={{ href: "/admin/products", label: "المنتجات" }}
