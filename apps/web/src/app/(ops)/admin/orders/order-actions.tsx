@@ -1,9 +1,7 @@
 "use client";
 
 import { Ban, Landmark, PackageOpen } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { createContext, use, useActionState } from "react";
-import { autoNextEnabled } from "./auto-next";
+import { useActionState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, useConfirmForm, type ConfirmContent } from "@/components/ui/confirm-dialog";
@@ -27,9 +25,6 @@ const field = "flex min-w-0 flex-col gap-1";
 // الرسالة تظهر حتى لو اختفى النموذج (تغيّرت الحالة فلم يعد هذا الإجراء متاحاً)
 const transition = withToast(transitionAction);
 
-/** الطلب التالي في العرض المقسوم (D-209) — يُفتح بعد نجاح أي انتقال إن كان «التالي تلقائياً» مفعّلاً. */
-const NextContext = createContext<string | null>(null);
-
 /** نموذج انتقال واحد: زر وحقول اختيارية؛ الخادم يتحقق من كل شيء (transitionOrder). */
 function Step({
   id,
@@ -46,14 +41,7 @@ function Step({
   confirm?: ConfirmContent;
   children?: React.ReactNode;
 }) {
-  const next = use(NextContext);
-  const router = useRouter();
-  // الانتقال للتالي داخل الإجراء نفسه: بعد نجاحه تتغيّر حالة الطلب فيختفي هذا النموذج قبل أي useEffect
-  const [state, action, pending] = useActionState<FormState, FormData>(async (prev, data) => {
-    const result = await transition(prev, data);
-    if (result.success && next && autoNextEnabled()) router.push(next, { scroll: false });
-    return result;
-  }, {});
+  const [state, action, pending] = useActionState<FormState, FormData>(transition, {});
   const ask = useConfirmForm(action, state, pending);
   return (
     <form
@@ -92,7 +80,6 @@ export function OrderActions({
   number,
   total,
   lines,
-  nextHref = null,
 }: {
   id: string;
   status: Status;
@@ -110,8 +97,6 @@ export function OrderActions({
   total: string;
   /** الأصناف للملخص («عطر ليالي 50مل» × 1). */
   lines: { label: string; qty: string }[];
-  /** العرض المقسوم: الطلب التالي بعد الإجراء */
-  nextHref?: string | null;
 }) {
   const num = <bdi dir="ltr">{number}</bdi>;
   const items = lines.map((l) => ({ label: l.label, value: `× ${l.qty}` }));
@@ -158,7 +143,7 @@ export function OrderActions({
   ) : null;
 
   return (
-    <NextContext value={nextHref}>
+    <>
       <div className="flex flex-col gap-3">
         {status === "AWAITING_PAYMENT" ? (
           <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
@@ -269,6 +254,6 @@ export function OrderActions({
         ) : null}
         {status !== "DELIVERED" && status !== "CANCELLED" ? cancel : null}
       </div>
-    </NextContext>
+    </>
   );
 }

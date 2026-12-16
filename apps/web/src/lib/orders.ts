@@ -1107,7 +1107,8 @@ export async function countNewOrders(): Promise<{ new: number; paymentReview: nu
   return { new: n, paymentReview: review };
 }
 
-export async function listOrders(tab: OrderTab, take = 100, q = "") {
+/** شرط التبويب وترتيبه — مشترك بين القائمة والتنقل داخل صفحة الطلب (D-210). */
+function tabQuery(tab: OrderTab, q: string) {
   const statuses = ORDER_TABS.find((t) => t.key === tab)?.statuses ?? [];
   // البحث في «محاولات غير مكتملة» برقم الهاتف أو المرجع (D-187)
   const term = q.trim();
@@ -1121,9 +1122,28 @@ export async function listOrders(tab: OrderTab, take = 100, q = "") {
         ],
       }
     : null;
+  return {
+    where: { status: { in: [...statuses] }, ...(search ?? {}) } satisfies Prisma.OrderWhereInput,
+    orderBy: {
+      createdAt: tab === "delivered" || tab === "cancelled" || tab === "incomplete" ? "desc" : "asc",
+    } satisfies Prisma.OrderOrderByWithRelationInput,
+  };
+}
+
+/** التبويب الذي فيه الطلب بحالته الحالية. */
+export function tabForStatus(status: OrderStatus): OrderTab {
+  return (ORDER_TABS.find((t) => (t.statuses as readonly OrderStatus[]).includes(status))?.key ?? "new") as OrderTab;
+}
+
+/** معرّفات طلبات التبويب بنفس ترتيب القائمة — «3 من 6» والسابق/التالي في صفحة الطلب (D-210). */
+export async function orderTabIds(tab: OrderTab, take = 100, q = ""): Promise<string[]> {
+  const rows = await prisma.order.findMany({ ...tabQuery(tab, q), take, select: { id: true } });
+  return rows.map((r) => r.id);
+}
+
+export async function listOrders(tab: OrderTab, take = 100, q = "") {
   const rows = await prisma.order.findMany({
-    where: { status: { in: [...statuses] }, ...(search ?? {}) },
-    orderBy: { createdAt: tab === "delivered" || tab === "cancelled" || tab === "incomplete" ? "desc" : "asc" },
+    ...tabQuery(tab, q),
     take,
     include: { customer: { select: { phone: true } }, _count: { select: { lines: true } } },
   });

@@ -4,13 +4,16 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { plainKey } from "@/lib/shortcuts";
 
-/** العرض المقسوم (D-209): J التالي، K السابق، Esc يغلق اللوحة — من لوحة المفاتيح فقط. */
-export function SplitKeys({
-  closeHref,
+/**
+ * التنقل بين سجلات قائمة من صفحة السجل (D-210): J التالي، K السابق، Esc رجوع للقائمة — من لوحة المفاتيح فقط.
+ * السابق/التالي يستبدلان الصفحة في السجل (replace) فيعود «رجوع» المتصفح للقائمة مباشرة.
+ */
+export function RecordKeys({
+  backHref,
   nextHref,
   prevHref,
 }: {
-  closeHref: string;
+  backHref: string;
   nextHref: string | null;
   prevHref: string | null;
 }) {
@@ -20,13 +23,18 @@ export function SplitKeys({
       // نافذة مفتوحة (تأكيد، بحث) تأخذ Esc والأسهم لنفسها
       if (document.querySelector("dialog[open], [role=dialog][aria-modal=true]")) return;
       const k = plainKey(e);
-      const to = k === "j" ? nextHref : k === "k" ? prevHref : k === "Escape" ? closeHref : null;
+      if (k === "Escape") {
+        e.preventDefault();
+        router.push(backHref);
+        return;
+      }
+      const to = k === "j" ? nextHref : k === "k" ? prevHref : null;
       if (!to) return;
       e.preventDefault();
-      router.push(to, { scroll: false });
+      router.replace(to);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [closeHref, nextHref, prevHref, router]);
+  }, [backHref, nextHref, prevHref, router]);
   return null;
 }
