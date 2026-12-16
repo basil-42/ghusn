@@ -18,8 +18,8 @@ import {
 } from "@/lib/orders";
 import { BulkOrderList, type BulkAction, type OrderRow } from "./bulk-list";
 import { PageHeader } from "@/components/admin/page-header";
-import { SplitKeys } from "@/components/admin/split-keys";
-import { OrderDetail } from "./[id]/order-detail";
+import { redirect } from "next/navigation";
+import { orderListLinks } from "./[id]/order-detail";
 
 export const metadata: Metadata = { title: "طلبات المتجر | غصن" };
 
@@ -56,8 +56,10 @@ export default async function OrdersPage({
 }) {
   const session = await requirePermission({ order: ["read"] });
   const { tab: t, q = "", open: rawOpen } = await searchParams;
-  const open = rawOpen && /^[a-z0-9]{10,40}$/.test(rawOpen) ? rawOpen : null;
   const tab = (ORDER_TABS.find((x) => x.key === t)?.key ?? "new") as OrderTab;
+  const { orderSuffix } = orderListLinks(tab, tab === "incomplete" ? q : "");
+  // روابط العرض المقسوم القديمة (D-209) تفتح صفحة الطلب الكاملة
+  if (rawOpen && /^[a-z0-9]{10,40}$/.test(rawOpen)) redirect(`/admin/orders/${rawOpen}${orderSuffix}`);
   // احتياط إن تأخر العامل الدوري: طلبات بنكك المنتهية مهلتها تُلغى
   await expireUnpaidOrders();
   const [orders, counts] = await Promise.all([listOrders(tab, 100, tab === "incomplete" ? q : ""), orderTabCounts()]);
@@ -95,46 +97,9 @@ export default async function OrdersPage({
     };
   });
 
-  // العرض المقسوم (D-209): الطلب يُفتح بجانب القائمة، ورابطه يحفظ التبويب والبحث
-  const base = new URLSearchParams();
-  if (tab !== "new") base.set("tab", tab);
-  if (q && tab === "incomplete") base.set("q", q);
-  const listHref = `/admin/orders${base.toString() ? `?${base}` : ""}`;
-  const openBase = `${listHref}${base.toString() ? "&" : "?"}open=`;
-  const at = open ? rows.findIndex((r) => r.id === open) : -1;
-  const nextRow = open ? (at >= 0 ? (rows[at + 1] ?? null) : (rows.find((r) => r.id !== open) ?? null)) : null;
-  const prevRow = open && at > 0 ? rows[at - 1] : null;
-  const detail = open
-    ? await OrderDetail({
-        id: open,
-        role: session.user.role,
-        mode: "panel",
-        closeHref: listHref,
-        nextHref: nextRow ? `${openBase}${nextRow.id}` : null,
-      })
-    : null;
-
-  const list = (
-    <BulkOrderList
-      rows={rows}
-      action={action}
-      openBase={openBase}
-      currentId={open}
-      empty={<EmptyState icon={ShoppingBag} title={EMPTY[tab]} />}
-    />
-  );
-
   return (
     <div className="flex flex-col gap-6">
-      {detail ? (
-        <SplitKeys
-          closeHref={listHref}
-          nextHref={nextRow ? `${openBase}${nextRow.id}` : null}
-          prevHref={prevRow ? `${openBase}${prevRow.id}` : null}
-        />
-      ) : null}
-      {/* الجوال مع طلب مفتوح: التفاصيل وحدها بزر رجوع (D-209) */}
-      <div className={detail ? "flex flex-col gap-6 max-lg:hidden" : "flex flex-col gap-6"}>
+      <div className="flex flex-col gap-6">
         <PageHeader
           title="طلبات المتجر"
           description="الأقدم أولاً. التوصيل عبر شركة التوصيل، والدفع عند الاستلام يدخل محفظتها عند التسليم (D-88)."
@@ -178,20 +143,12 @@ export default async function OrdersPage({
         ) : null}
       </div>
       {/* دائماً في نفس المكان: نتيجة الإجراء الجماعي ورسائله تبقى بعد أن ينتقل كل الطلبات من التبويب */}
-      {detail ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-          {/* الجوال: الطلب شاشة كاملة بزر رجوع، والقائمة تختفي */}
-          <div className="max-lg:hidden">{list}</div>
-          <section
-            aria-label="تفاصيل الطلب"
-            className="flex flex-col gap-5 lg:sticky lg:top-4 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:rounded-3xl lg:border lg:border-border lg:bg-background lg:px-5 lg:pb-5"
-          >
-            {detail}
-          </section>
-        </div>
-      ) : (
-        list
-      )}
+      <BulkOrderList
+        rows={rows}
+        action={action}
+        orderSuffix={orderSuffix}
+        empty={<EmptyState icon={ShoppingBag} title={EMPTY[tab]} />}
+      />
     </div>
   );
 }

@@ -1,24 +1,32 @@
 import Link from "next/link";
-import { X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { WRAP_SIZE_LABELS } from "@/lib/wrapping";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { roleCan } from "@/lib/auth/permissions";
 import { formatAmount, formatDateTime } from "@/lib/format";
-import { CITY_LABELS, ORDER_STATUS_LABELS, getOrderForStaff, statusVariant } from "@/lib/orders";
+import {
+  CITY_LABELS,
+  ORDER_STATUS_LABELS,
+  ORDER_TABS,
+  getOrderForStaff,
+  orderTabIds,
+  statusVariant,
+  tabForStatus,
+  type OrderTab,
+} from "@/lib/orders";
 import { OrderActions } from "../order-actions";
 import { orderMessages } from "@/lib/order-messages";
 import { ConvertHoldForm } from "../convert-hold-form";
 import { CourierCopy } from "./courier-copy";
 import { MarkOrderOpened } from "./mark-opened";
 import { OrderMessages } from "./order-messages";
-import { PageHeader } from "@/components/admin/page-header";
+import { RecordKeys } from "@/components/admin/record-keys";
 import { TrackRecent } from "@/components/admin/track-recent";
-import { AutoNextToggle } from "../auto-next";
 
 const PAYMENT_LABELS = { COD: "عند الاستلام (مع شركة التوصيل)", IN_SHOP: "في المحل عند الاستلام", BANKAK: "بنكك" };
 
-/** أقسام صفحة الطلب — تبويبات تنقل للقسم (D-209). */
+/** أقسام صفحة الطلب — روابط تنقل للقسم (D-209). */
 const SECTIONS = [
   ["items", "الأصناف"],
   ["customer", "العميل والتسليم"],
@@ -27,102 +35,118 @@ const SECTIONS = [
   ["history", "السجل"],
 ] as const;
 
+/** رابط قائمة التبويب، ولاحقة رابط الطلب التي تحفظ التبويب والبحث (D-210). */
+export function orderListLinks(tab: OrderTab, q = "") {
+  const base = new URLSearchParams();
+  if (tab !== "new") base.set("tab", tab);
+  if (q && tab === "incomplete") base.set("q", q);
+  const listHref = `/admin/orders${base.size ? `?${base}` : ""}`;
+  const query = new URLSearchParams({ tab });
+  if (q && tab === "incomplete") query.set("q", q);
+  return { listHref, orderSuffix: `?${query}` };
+}
+
+const navBtn =
+  "inline-flex min-h-11 items-center gap-1 rounded-xl border border-border bg-card px-3 text-sm font-semibold hover:bg-muted";
+
 /**
- * تفاصيل الطلب (D-209): صفحة كاملة (/admin/orders/[id]) أو لوحة بجانب القائمة في العرض المقسوم
- * (/admin/orders?open=…). في اللوحة: الخطوة التالية أعلاها، و«التالي تلقائياً» بعد الإجراء.
+ * صفحة الطلب الكاملة (D-210، تحل محل العرض المقسوم في D-209): رأس ثابت فيه رجوع للتبويب الذي فُتح منه،
+ * وموضع الطلب «3 من 6»، والسابق/التالي (يستبدلان الصفحة فيعود «رجوع» للقائمة)، وروابط الأقسام.
+ * الخطوة التالية أعلى العمود الجانبي، وعلى الجوال قبل التفاصيل.
  */
 export async function OrderDetail({
   id,
   role,
-  mode = "page",
-  closeHref,
-  nextHref,
+  tab: fromTab,
+  q = "",
 }: {
   id: string;
   role: string | null | undefined;
-  mode?: "page" | "panel";
-  /** اللوحة: إغلاقها يعود للقائمة */
-  closeHref?: string;
-  /** اللوحة: الطلب التالي في نفس العرض */
-  nextHref?: string | null;
+  /** التبويب الذي فُتح منه الطلب؛ بدونه تبويب حالته الحالية */
+  tab?: OrderTab;
+  q?: string;
 }) {
   const [o, messages] = await Promise.all([getOrderForStaff(id), orderMessages(id)]);
   if (!o) return null;
-  const panel = mode === "panel";
   const canSeeProofs = roleCan(role, { order: ["payment"] });
   const sdg = (v: string) => `${formatAmount(v, 0)} ج.س`;
+
+  const tab = fromTab ?? tabForStatus(o.status);
+  const tabLabel = ORDER_TABS.find((x) => x.key === tab)?.label ?? "";
+  const { listHref, orderSuffix } = orderListLinks(tab, q);
+  const ids = await orderTabIds(tab, 100, q);
+  const at = ids.indexOf(o.id);
+  // بعد إجراء ينتقل الطلب من التبويب: «التالي» أول طلب باقٍ فيه (الأقدم أولاً = الذي يليه في العمل)
+  const nextId = at >= 0 ? (ids[at + 1] ?? null) : (ids[0] ?? null);
+  const prevId = at > 0 ? ids[at - 1] : null;
+  const hrefOf = (x: string) => `/admin/orders/${x}${orderSuffix}`;
 
   return (
     <div className="flex flex-col gap-6">
       <MarkOrderOpened orderId={o.id} />
       <TrackRecent href={`/admin/orders/${o.id}`} title={o.number} sub={`${o.customerName} · طلب`} />
-      {panel ? (
-        <header className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 border-b border-border bg-background/95 px-4 pt-1 pb-2 backdrop-blur sm:-mx-5 sm:px-5">
+      <RecordKeys
+        backHref={listHref}
+        nextHref={nextId ? hrefOf(nextId) : null}
+        prevHref={prevId ? hrefOf(prevId) : null}
+      />
+      <header className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 border-b border-border bg-background/95 px-4 pt-2 pb-2 backdrop-blur md:-mx-6 md:px-6 print:static">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
-            href={closeHref ?? "/admin/orders"}
-            className="text-sm font-semibold text-muted-foreground hover:text-foreground lg:hidden"
+            href={listHref}
+            title="رجوع (Esc)"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground"
           >
-            → رجوع للقائمة
+            <ArrowRight aria-hidden className="size-4" />
+            الطلبات: {tabLabel}
           </Link>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="font-display text-2xl font-bold">
-                <bdi dir="ltr">{o.number}</bdi>
-              </h2>
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                <Badge variant={statusVariant(o.status)}>{ORDER_STATUS_LABELS[o.status]}</Badge>
-                {o.customerName} · {formatDateTime(o.createdAt)}
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Link
-                href={`/admin/orders/${o.id}`}
-                className="hidden min-h-9 items-center rounded-lg border border-border px-3 text-sm font-semibold hover:bg-muted lg:inline-flex"
-              >
-                فتح الصفحة
-              </Link>
-              <Link
-                href={closeHref ?? "/admin/orders"}
-                aria-label="إغلاق"
-                title="إغلاق (Esc)"
-                className="hidden size-9 place-items-center rounded-lg border border-border hover:bg-muted lg:grid"
-              >
-                <X aria-hidden className="size-4" />
-              </Link>
-            </div>
-          </div>
-          <nav
-            aria-label="أقسام الطلب"
-            className="flex gap-4 overflow-x-auto text-sm font-semibold text-muted-foreground"
-          >
-            {SECTIONS.filter(([k]) =>
-              k === "gift" ? !!(o.cardMessage || o.wrapName) : k === "payment" ? o.paymentMethod === "BANKAK" : true,
-            ).map(([k, label]) => (
-              <a
-                key={k}
-                href={`#order-${k}`}
-                className="shrink-0 border-b-2 border-transparent pb-1 hover:border-forest hover:text-foreground"
-              >
-                {label}
-              </a>
-            ))}
-          </nav>
-        </header>
-      ) : (
-        <PageHeader
-          title={<bdi dir="ltr">{o.number}</bdi>}
-          back={{ href: "/admin/orders", label: "طلبات المتجر" }}
-          description={
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <Badge variant={statusVariant(o.status)}>{ORDER_STATUS_LABELS[o.status]}</Badge>
-              {formatDateTime(o.createdAt)}
+          <nav aria-label="التنقل بين الطلبات" className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {at >= 0 ? `${at + 1} من ${ids.length}` : `لم يعد في «${tabLabel}»`}
             </span>
-          }
-        />
-      )}
+            {prevId ? (
+              <Link href={hrefOf(prevId)} replace title="السابق (K)" className={navBtn}>
+                <ChevronRight aria-hidden className="size-4" />
+                السابق
+              </Link>
+            ) : null}
+            {nextId ? (
+              <Link href={hrefOf(nextId)} replace title="التالي (J)" className={navBtn}>
+                التالي
+                <ChevronLeft aria-hidden className="size-4" />
+              </Link>
+            ) : null}
+          </nav>
+        </div>
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl leading-tight font-bold md:text-3xl">
+            <bdi dir="ltr">{o.number}</bdi>
+          </h1>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            <Badge variant={statusVariant(o.status)}>{ORDER_STATUS_LABELS[o.status]}</Badge>
+            {o.customerName} · {formatDateTime(o.createdAt)}
+          </p>
+        </div>
+        <nav
+          aria-label="أقسام الطلب"
+          className="flex gap-4 overflow-x-auto text-sm font-semibold text-muted-foreground"
+        >
+          {SECTIONS.filter(([k]) =>
+            k === "gift" ? !!(o.cardMessage || o.wrapName) : k === "payment" ? o.paymentMethod === "BANKAK" : true,
+          ).map(([k, label]) => (
+            <a
+              key={k}
+              href={`#order-${k}`}
+              className="shrink-0 border-b-2 border-transparent pb-1 hover:border-forest hover:text-foreground"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
+      </header>
 
-      <div className={panel ? "flex flex-col gap-5" : "grid gap-6 lg:grid-cols-[1fr_22rem]"}>
-        <div className={panel ? "order-2 flex flex-col gap-5" : "flex flex-col gap-6"}>
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem] lg:items-start">
+        <div className="flex flex-col gap-6">
           <Card id="order-items" className="scroll-mt-40">
             <CardHeader>
               <CardTitle>الأصناف</CardTitle>
@@ -402,20 +426,10 @@ export async function OrderDetail({
           </Card>
         </div>
 
-        <aside className={panel ? "order-1 flex flex-col gap-4" : "flex flex-col gap-4"}>
-          {messages ? (
-            <div className={panel ? "order-2" : undefined}>
-              <OrderMessages
-                orderId={o.id}
-                primary={messages.primary}
-                others={messages.others}
-                unavailable={messages.unavailable}
-              />
-            </div>
-          ) : null}
-          {/* في اللوحة: الخطوة التالية أولاً (D-209) */}
+        {/* الخطوة التالية أولاً، وعلى الجوال قبل التفاصيل (D-210) */}
+        <aside className="order-first flex flex-col gap-4 lg:order-none">
           {o.status === "HOLD" ? (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-3 rounded-2xl border-2 border-forest bg-card p-4">
               <h2 className="font-semibold">محاولة غير مكتملة</h2>
               {canSeeProofs ? (
                 <ConvertHoldForm id={o.id} expired={!o.paymentDueAt || o.paymentDueAt <= new Date()} />
@@ -424,11 +438,9 @@ export async function OrderDetail({
               )}
             </div>
           ) : o.status !== "DELIVERED" && o.status !== "CANCELLED" && roleCan(role, { order: ["update"] }) ? (
-            <div className={panel ? "order-1 flex flex-col gap-3" : "flex flex-col gap-3"}>
+            <div className="flex flex-col gap-3 rounded-2xl border-2 border-forest bg-card p-4">
               <h2 className="font-semibold">الخطوة التالية</h2>
-              {panel ? <AutoNextToggle hasNext={!!nextHref} /> : null}
               <OrderActions
-                nextHref={panel ? (nextHref ?? null) : null}
                 id={o.id}
                 status={o.status as Exclude<typeof o.status, "HOLD">}
                 fulfillment={o.fulfillment}
@@ -442,6 +454,14 @@ export async function OrderDetail({
                 lines={o.lines.map((l) => ({ label: l.label, qty: formatAmount(l.qty, 0) }))}
               />
             </div>
+          ) : null}
+          {messages ? (
+            <OrderMessages
+              orderId={o.id}
+              primary={messages.primary}
+              others={messages.others}
+              unavailable={messages.unavailable}
+            />
           ) : null}
         </aside>
       </div>
