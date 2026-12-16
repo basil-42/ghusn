@@ -41,6 +41,7 @@ import {
   type QuickAction,
 } from "@/lib/admin-nav-model";
 import { cn } from "@/lib/utils";
+import { plainKey } from "@/lib/shortcuts";
 import { GlobalSearch } from "./global-search";
 import { NotificationBell } from "./notification-bell";
 import { sumCounts, useNavCounts } from "./nav-counts";
@@ -392,6 +393,17 @@ function SectionTabs({ section, pathname }: { section: NavSection; pathname: str
 function QuickMenu({ actions }: { actions: QuickAction[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // «N» يفتح القائمة من أي صفحة (D-209)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (plainKey(e) === "n") {
+        e.preventDefault();
+        setOpen(true);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {

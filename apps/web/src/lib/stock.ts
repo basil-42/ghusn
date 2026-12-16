@@ -512,6 +512,23 @@ export async function shipmentLabelItems(shipmentId: string): Promise<LabelItem[
   }));
 }
 
+/** ملصقات منتجات مختارة من قائمة المنتجات (D-209): متغير لكل سطر، والعدد = الكمية في المخزون للحبة (1 على الأقل). */
+export async function productLabelItems(productIds: string[]): Promise<LabelItem[]> {
+  const variants = await prisma.productVariant.findMany({
+    where: { productId: { in: productIds.slice(0, 200) }, deletedAt: null, isActive: true },
+    orderBy: [{ product: { nameAr: "asc" } }, { createdAt: "asc" }],
+    include: { product: { select: { nameAr: true, unit: true } }, stockLevel: { select: { qty: true } } },
+  });
+  return variants.map((v) => ({
+    variantId: v.id,
+    name: v.product.nameAr,
+    variant: variantLabel(v),
+    sku: v.sku,
+    barcode: v.barcode,
+    count: v.product.unit === "PIECE" ? Math.min(999, Math.max(1, Number(v.stockLevel?.qty.toFixed(0) ?? "1"))) : 1,
+  }));
+}
+
 export async function labelVariants(ids: string[]) {
   const variants = await prisma.productVariant.findMany({
     where: { id: { in: ids }, deletedAt: null },

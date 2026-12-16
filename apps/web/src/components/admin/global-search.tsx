@@ -6,35 +6,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type QuickAction, quickActionTitle } from "@/lib/admin-nav-model";
 import type { SearchGroup, SearchItem } from "@/lib/global-search";
+import { plainKey } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
-const RECENT_KEY = "ghusn_recent_search";
-const RECENT_MAX = 6;
-
-type Recent = Pick<SearchItem, "href" | "title" | "sub">;
+import { readRecent, saveRecent, type Recent } from "@/lib/recent";
 interface Section {
   key: string;
   label: string;
   items: SearchItem[];
   moreHref?: string;
-}
-
-function readRecent(): Recent[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as unknown;
-    return Array.isArray(v) ? (v as Recent[]).filter((r) => typeof r?.href === "string").slice(0, RECENT_MAX) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveRecent(item: Recent) {
-  try {
-    const next = [item, ...readRecent().filter((r) => r.href !== item.href)].slice(0, RECENT_MAX);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // التخزين المحلي غير متاح (نافذة خاصة) — «آخر ما فتحته» ميزة إضافية فقط
-  }
 }
 
 /**
@@ -58,6 +38,10 @@ export function GlobalSearch({ quick }: { quick: QuickAction[] }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        show();
+      } else if (plainKey(e) === "/") {
+        // «/» يفتح البحث أيضاً (D-209)
         e.preventDefault();
         show();
       }

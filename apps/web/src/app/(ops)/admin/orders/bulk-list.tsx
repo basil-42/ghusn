@@ -45,10 +45,16 @@ export function BulkOrderList({
   rows,
   action,
   empty,
+  openBase,
+  currentId = null,
 }: {
   rows: OrderRow[];
   action: BulkAction | null;
   empty: React.ReactNode;
+  /** رابط فتح الطلب بجانب القائمة (D-209): openBase + id */
+  openBase: string;
+  /** الطلب المفتوح الآن في العرض المقسوم */
+  currentId?: string | null;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [courierRef, setCourierRef] = useState("");
@@ -199,9 +205,11 @@ export function BulkOrderList({
           return (
             <li
               key={o.id}
+              aria-current={o.id === currentId ? "true" : undefined}
               className={cn(
                 "flex items-center gap-3 rounded-xl border bg-card ps-3",
                 on ? "border-sage bg-sage/5" : "border-border",
+                o.id === currentId && "border-forest bg-sage/10 ring-1 ring-forest",
               )}
             >
               {action ? (
@@ -222,7 +230,8 @@ export function BulkOrderList({
                 )
               ) : null}
               <Link
-                href={`/admin/orders/${o.id}`}
+                href={`${openBase}${o.id}`}
+                scroll={false}
                 className="flex min-h-16 min-w-0 flex-1 flex-wrap items-center justify-between gap-2 py-3 pe-3 hover:text-primary"
               >
                 <span className="flex min-w-0 flex-col">

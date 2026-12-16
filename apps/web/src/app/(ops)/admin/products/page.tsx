@@ -24,6 +24,7 @@ import {
 } from "@/lib/catalog";
 import { formatAmount, formatRelative } from "@/lib/format";
 import { RestoreProductForm } from "./restore-product-form";
+import { InlinePrice, PickCard, PickProvider } from "./pick-list";
 import { imageUrl } from "@/lib/product-images";
 import { PageHeader } from "@/components/admin/page-header";
 import { redirect } from "next/navigation";
@@ -97,6 +98,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const canCreate = roleCan(session.user.role, { product: ["create"] });
   const canRestore = roleCan(session.user.role, { product: ["delete"] });
   const canSeeStock = roleCan(session.user.role, { stock: ["read"] });
+  const canHide = roleCan(session.user.role, { product: ["update"] });
+  const canPrice = roleCan(session.user.role, { price: ["approve"] });
   // من أرشف ومتى (سجل التدقيق)
   const archivedBy = archived
     ? new Map(
@@ -270,134 +273,141 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           />
         )
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {items.map((p) => {
-            const first = p.variants[0];
-            const main = p.images[0];
-            const missing = archived ? null : productReadiness(p);
-            const live = p.variants.filter((v) => v.isActive);
-            const { min, max } = p.price;
-            const out = canSeeStock && p.stockState === "OUT";
-            const archivedInfo = archivedBy?.get(`/admin/products/${p.id}`);
-            const body = (
-              <>
-                <div className="flex items-start gap-3">
-                  {main ? (
-                    <Image
-                      src={imageUrl(main.key, "thumb")}
-                      alt=""
-                      width={56}
-                      height={56}
-                      unoptimized
-                      className="size-14 shrink-0 rounded-lg border border-border object-cover"
-                    />
-                  ) : (
-                    <div className="size-14 shrink-0 rounded-lg border border-dashed border-border bg-muted" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-bold">
-                          <Highlight text={p.nameAr} ranges={matchRanges(p.nameAr, terms)} />
-                        </p>
-                        <p className="text-sm text-muted-foreground">{p.category.nameAr}</p>
+        <ListWrap archived={archived} canHide={canHide} canPrice={canPrice}>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {items.map((p) => {
+              const first = p.variants[0];
+              const main = p.images[0];
+              const missing = archived ? null : productReadiness(p);
+              const live = p.variants.filter((v) => v.isActive);
+              const { min, max } = p.price;
+              const out = canSeeStock && p.stockState === "OUT";
+              const archivedInfo = archivedBy?.get(`/admin/products/${p.id}`);
+              const body = (
+                <>
+                  <div className="flex items-start gap-3">
+                    {main ? (
+                      <Image
+                        src={imageUrl(main.key, "thumb")}
+                        alt=""
+                        width={56}
+                        height={56}
+                        unoptimized
+                        className="size-14 shrink-0 rounded-lg border border-border object-cover"
+                      />
+                    ) : (
+                      <div className="size-14 shrink-0 rounded-lg border border-dashed border-border bg-muted" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate font-bold">
+                            <Highlight text={p.nameAr} ranges={matchRanges(p.nameAr, terms)} />
+                          </p>
+                          <p className="text-sm text-muted-foreground">{p.category.nameAr}</p>
+                        </div>
+                        {p.type === "STOCK" ? (
+                          live.length === 1 && !archived ? (
+                            // متغير واحد: يُعدَّل السعر من البطاقة لمن يملك اعتماد الأسعار (D-209)
+                            <InlinePrice variantId={live[0]?.id ?? null} priceSdg={min ?? null} />
+                          ) : min ? (
+                            <span className="shrink-0 font-bold whitespace-nowrap tabular-nums">
+                              {min === max ? `${sdg(min)} ج.س` : `${sdg(min)} – ${sdg(max ?? min)}`}
+                            </span>
+                          ) : (
+                            <span className="shrink-0 text-sm text-muted-foreground">بلا سعر</span>
+                          )
+                        ) : null}
                       </div>
-                      {p.type === "STOCK" ? (
-                        min ? (
-                          <span className="shrink-0 font-bold whitespace-nowrap tabular-nums">
-                            {min === max ? `${sdg(min)} ج.س` : `${sdg(min)} – ${sdg(max ?? min)}`}
-                          </span>
-                        ) : (
-                          <span className="shrink-0 text-sm text-muted-foreground">بلا سعر</span>
-                        )
-                      ) : null}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm">
-                      {canSeeStock && p.stockQty !== null ? (
-                        <span
-                          className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${out ? "text-danger" : p.stockState === "LOW" ? "text-warning" : ""}`}
-                        >
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm">
+                        {canSeeStock && p.stockQty !== null ? (
                           <span
-                            aria-hidden
-                            className={`size-2 rounded-full ${out ? "bg-danger" : p.stockState === "LOW" ? "bg-gold" : "bg-sage"}`}
-                          />
-                          {out ? "نفد" : `${formatAmount(p.stockQty, 0)}${p.stockState === "LOW" ? " · قليل" : ""}`}
-                        </span>
-                      ) : null}
-                      {p.type === "MATERIAL" ? <Badge>مادة تغليف</Badge> : null}
-                      {!archived && !p.isActive ? <Badge variant="warning">غير نشط</Badge> : null}
-                      {!archived && p.type === "STOCK" ? (
-                        p.isWebVisible ? (
-                          <Badge variant="success">في المتجر</Badge>
-                        ) : (
-                          <Badge>مخفي من المتجر</Badge>
+                            className={`inline-flex items-center gap-1.5 font-semibold whitespace-nowrap ${out ? "text-danger" : p.stockState === "LOW" ? "text-warning" : ""}`}
+                          >
+                            <span
+                              aria-hidden
+                              className={`size-2 rounded-full ${out ? "bg-danger" : p.stockState === "LOW" ? "bg-gold" : "bg-sage"}`}
+                            />
+                            {out ? "نفد" : `${formatAmount(p.stockQty, 0)}${p.stockState === "LOW" ? " · قليل" : ""}`}
+                          </span>
+                        ) : null}
+                        {p.type === "MATERIAL" ? <Badge>مادة تغليف</Badge> : null}
+                        {!archived && !p.isActive ? <Badge variant="warning">غير نشط</Badge> : null}
+                        {!archived && p.type === "STOCK" ? (
+                          p.isWebVisible ? (
+                            <Badge variant="success">في المتجر</Badge>
+                          ) : (
+                            <Badge>مخفي من المتجر</Badge>
+                          )
+                        ) : null}
+                        {p.type === "STOCK" && p.price.missing && min ? (
+                          <Badge variant="warning">متغير بلا سعر</Badge>
+                        ) : null}
+                        {!archived && out && p.isWebVisible ? (
+                          <Badge variant="destructive">يظهر «نفد حالياً»</Badge>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                  {live.length > 1 ? (
+                    <p className="text-sm text-muted-foreground">
+                      {live.length} متغيرات:{" "}
+                      {live
+                        .slice(0, 4)
+                        .map((v) =>
+                          canSeeStock && p.type === "STOCK"
+                            ? `${variantLabel(v)} ${formatAmount(v.stockLevel?.qty.toString() ?? "0", 0)}`
+                            : variantLabel(v),
                         )
-                      ) : null}
-                      {p.type === "STOCK" && p.price.missing && min ? (
-                        <Badge variant="warning">متغير بلا سعر</Badge>
-                      ) : null}
-                      {!archived && out && p.isWebVisible ? (
-                        <Badge variant="destructive">يظهر «نفد حالياً»</Badge>
-                      ) : null}
+                        .join(" · ")}
+                      {live.length > 4 ? "…" : ""}
+                    </p>
+                  ) : null}
+                  {missing?.length ? (
+                    <p className="flex flex-wrap items-center gap-1 text-xs">
+                      <span className="font-semibold text-warning">ينقصه:</span>
+                      {missing.map((k) => (
+                        <span key={k} className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-warning">
+                          {READINESS_LABELS[k]}
+                        </span>
+                      ))}
+                    </p>
+                  ) : null}
+                  {first ? (
+                    <p dir="ltr" className="mt-auto text-end text-sm tabular-nums text-muted-foreground">
+                      {first.sku} · {first.barcode}
+                    </p>
+                  ) : null}
+                </>
+              );
+              return (
+                <li key={p.id}>
+                  {archived ? (
+                    <div className="flex h-full flex-col gap-2 rounded-2xl border border-border bg-card p-4">
+                      {body}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+                        <span className="text-xs text-muted-foreground">
+                          أُرشف {p.deletedAt ? formatRelative(p.deletedAt) : ""}
+                          {archivedInfo?.actor ? ` · ${archivedInfo.actor.name}` : ""}
+                        </span>
+                        {canRestore ? <RestoreProductForm productId={p.id} name={p.nameAr} /> : null}
+                      </div>
                     </div>
-                  </div>
-                </div>
-                {live.length > 1 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {live.length} متغيرات:{" "}
-                    {live
-                      .slice(0, 4)
-                      .map((v) =>
-                        canSeeStock && p.type === "STOCK"
-                          ? `${variantLabel(v)} ${formatAmount(v.stockLevel?.qty.toString() ?? "0", 0)}`
-                          : variantLabel(v),
-                      )
-                      .join(" · ")}
-                    {live.length > 4 ? "…" : ""}
-                  </p>
-                ) : null}
-                {missing?.length ? (
-                  <p className="flex flex-wrap items-center gap-1 text-xs">
-                    <span className="font-semibold text-warning">ينقصه:</span>
-                    {missing.map((k) => (
-                      <span key={k} className="rounded-full bg-gold/15 px-2 py-0.5 font-semibold text-warning">
-                        {READINESS_LABELS[k]}
-                      </span>
-                    ))}
-                  </p>
-                ) : null}
-                {first ? (
-                  <p dir="ltr" className="mt-auto text-end text-sm tabular-nums text-muted-foreground">
-                    {first.sku} · {first.barcode}
-                  </p>
-                ) : null}
-              </>
-            );
-            return (
-              <li key={p.id}>
-                {archived ? (
-                  <div className="flex h-full flex-col gap-2 rounded-2xl border border-border bg-card p-4">
-                    {body}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-                      <span className="text-xs text-muted-foreground">
-                        أُرشف {p.deletedAt ? formatRelative(p.deletedAt) : ""}
-                        {archivedInfo?.actor ? ` · ${archivedInfo.actor.name}` : ""}
-                      </span>
-                      {canRestore ? <RestoreProductForm productId={p.id} name={p.nameAr} /> : null}
-                    </div>
-                  </div>
-                ) : (
-                  <Link
-                    href={`/admin/products/${p.id}`}
-                    className={`flex h-full flex-col gap-2 rounded-2xl border bg-card p-4 transition-colors hover:border-sage ${out ? "border-danger/40" : "border-border"}`}
-                  >
-                    {body}
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  ) : (
+                    <PickCard
+                      id={p.id}
+                      href={`/admin/products/${p.id}`}
+                      name={p.nameAr}
+                      className={`flex h-full w-full flex-col gap-2 rounded-2xl border bg-card p-4 transition-colors hover:border-sage ${out ? "border-danger/40" : "border-border"}`}
+                    >
+                      {body}
+                    </PickCard>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </ListWrap>
       )}
 
       {pages > 1 ? (
@@ -418,5 +428,25 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
         </nav>
       ) : null}
     </div>
+  );
+}
+
+/** التحديد والإجراءات الجماعية للمنتجات النشطة فقط (D-209) — المؤرشفة لها «استرجاع» في بطاقتها. */
+function ListWrap({
+  archived,
+  canHide,
+  canPrice,
+  children,
+}: {
+  archived: boolean;
+  canHide: boolean;
+  canPrice: boolean;
+  children: React.ReactNode;
+}) {
+  if (archived) return <>{children}</>;
+  return (
+    <PickProvider canHide={canHide} canPrice={canPrice}>
+      {children}
+    </PickProvider>
   );
 }

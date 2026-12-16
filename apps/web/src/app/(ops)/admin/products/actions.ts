@@ -4,12 +4,14 @@ import { checkBarcode, isInternalBarcode } from "@ghusn/core";
 import { prisma } from "@ghusn/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { changesLine, diffFields, recordAudit } from "@/lib/audit";
 import {
   CatalogError,
   PRODUCT_FIELD_LABELS,
   archiveProduct,
   restoreProduct,
+  setProductsWebVisible,
   createProduct,
   productAuditSnapshot,
   productInput,
@@ -151,4 +153,35 @@ export async function checkBarcodeAction(
     shared: shared ? { ...shared, sameProduct: shared.productId === productId } : null,
     checkDigitMismatch: !!check.checkDigitMismatch,
   };
+}
+
+const bulkIds = z
+  .array(z.string().regex(/^[a-z0-9]{10,40}$/))
+  .min(1)
+  .max(200);
+
+/**
+ * إخفاء/إظهار المحدد في المتجر (D-209) — بصلاحية تعديل المنتج. يُسجَّل في التدقيق لكل منتج تغيّر،
+ * ويعيد المعرّفات التي تغيّرت فعلاً فيعكسها «تراجع» وحدها.
+ */
+export async function bulkWebVisibilityAction(
+  ids: unknown,
+  visible: boolean,
+): Promise<{ changed: string[]; error?: string }> {
+  const session = await requirePermission({ product: ["update"] });
+  const parsed = bulkIds.safeParse(ids);
+  if (!parsed.success) return { changed: [], error: "اختاري منتجاً واحداً على الأقل." };
+  const changed = await setProductsWebVisible(parsed.data, visible === true);
+  for (const p of changed) {
+    await recordAudit({
+      type: "PRODUCT_UPDATED",
+      actorId: session.user.id,
+      title: `${visible ? "إظهار في المتجر" : "إخفاء من المتجر"} · ${p.nameAr}`,
+      detail: "إجراء جماعي من قائمة المنتجات",
+      href: `/admin/products/${p.id}`,
+    });
+  }
+  revalidatePath("/admin/products", "layout");
+  revalidatePath("/", "layout");
+  return { changed: changed.map((p) => p.id) };
 }
