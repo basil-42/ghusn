@@ -1,13 +1,13 @@
 "use server";
 
-import { CUSTOMER_SEGMENT_LABELS, dec, normalizePhone, toLatinDigits } from "@ghusn/core";
+import { dec, normalizePhone, toLatinDigits } from "@ghusn/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth/session";
 import { findSharedBarcode } from "@/lib/barcode-lookup";
 import { flash } from "@/lib/flash";
-import { customerCardByPhone } from "@/lib/customers";
+import { customerCardByPhone, posCustomerCard } from "@/lib/customers";
 import { saleSchema } from "@/lib/sale-schema";
 import { SaleError, createSale, findPosItems } from "@/lib/sales";
 import { RETURN_REASONS } from "@/lib/return-reasons";
@@ -85,7 +85,7 @@ export async function closeShiftAction(_prev: FormState, formData: FormData): Pr
   redirect(`/pos/shift?closed=${String(formData.get("shiftId"))}`);
 }
 
-export type CustomerCard = { name: string | null; badge: string | null; purchases: number; lastNote: string | null };
+export type CustomerCard = ReturnType<typeof posCustomerCard>;
 
 /** عند كتابة رقم مسجّل في نقطة البيع: اسمه وتصنيفه وآخر ملاحظة (D-116). */
 export async function lookupCustomerAction(phoneInput: string): Promise<CustomerCard | null> {
@@ -93,14 +93,7 @@ export async function lookupCustomerAction(phoneInput: string): Promise<Customer
   const phone = normalizePhone(String(phoneInput).slice(0, 20), "SD");
   if (!phone) return null;
   const card = await customerCardByPhone(phone);
-  return card
-    ? {
-        name: card.name,
-        badge: card.segment ? CUSTOMER_SEGMENT_LABELS[card.segment] : null,
-        purchases: card.purchases,
-        lastNote: card.lastNote,
-      }
-    : null;
+  return card ? posCustomerCard(card) : null;
 }
 
 export async function findItemsAction(query: string) {

@@ -14,6 +14,7 @@ import {
 } from "@ghusn/core";
 import { prisma, type OrderStatus } from "@ghusn/db";
 import { recordAudit } from "./audit";
+import { formatDaysAgo, formatMonthYear } from "./format";
 import { ORDER_STATUS_LABELS } from "./orders";
 
 /**
@@ -413,14 +414,7 @@ export async function customerForPos(id: string) {
   return {
     phone: c.phone,
     name: c.name,
-    card: card
-      ? {
-          name: card.name,
-          badge: card.segment ? CUSTOMER_SEGMENT_LABELS[card.segment] : null,
-          purchases: card.purchases,
-          lastNote: card.lastNote,
-        }
-      : null,
+    card: card ? posCustomerCard(card) : null,
   };
 }
 
@@ -433,18 +427,53 @@ export async function customerCardByPhone(phone: string): Promise<{
   segment: CustomerSegment | null;
   purchases: number;
   lastNote: string | null;
+  firstAt: Date | null;
+  lastItem: { label: string; at: Date } | null;
 } | null> {
   const found = await prisma.customer.findUnique({ where: { phone }, select: { id: true } });
   if (!found) return null;
-  const [{ rows }, note] = await Promise.all([
+  const [{ rows }, note, sale, order] = await Promise.all([
     customerDirectory(),
     prisma.customerNote.findFirst({
       where: { customerId: found.id, deletedAt: null },
       orderBy: { createdAt: "desc" },
       select: { body: true },
     }),
+    // آخر صنف اشتراه (D-211): من آخر فاتورة محل أو آخر طلب متجر مُسلَّم، أيهما أحدث
+    prisma.sale.findFirst({
+      where: { customerId: found.id },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true, lines: { take: 1, select: { label: true } } },
+    }),
+    prisma.order.findFirst({
+      where: { customerId: found.id, status: "DELIVERED" },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true, lines: { take: 1, select: { label: true } } },
+    }),
   ]);
   const row = rows.find((r) => r.id === found.id);
   if (!row) return null;
-  return { name: row.name, segment: row.segment, purchases: row.purchases, lastNote: note?.body ?? null };
+  const last = [sale, order]
+    .filter((x) => x?.lines[0])
+    .sort((a, b) => (b?.createdAt.getTime() ?? 0) - (a?.createdAt.getTime() ?? 0))[0];
+  return {
+    name: row.name,
+    segment: row.segment,
+    purchases: row.purchases,
+    lastNote: note?.body ?? null,
+    firstAt: row.firstAt,
+    lastItem: last?.lines[0] ? { label: last.lines[0].label, at: last.createdAt } : null,
+  };
+}
+
+/** بطاقة العميل لنقطة البيع (D-116، D-211): نصوص جاهزة بلا مبالغ — تُرسل للمتصفح. */
+export function posCustomerCard(card: NonNullable<Awaited<ReturnType<typeof customerCardByPhone>>>) {
+  return {
+    name: card.name,
+    badge: card.segment ? CUSTOMER_SEGMENT_LABELS[card.segment] : null,
+    purchases: card.purchases,
+    lastNote: card.lastNote,
+    since: card.firstAt ? formatMonthYear(card.firstAt) : null,
+    lastItem: card.lastItem ? `${card.lastItem.label} · ${formatDaysAgo(card.lastItem.at)}` : null,
+  };
 }
