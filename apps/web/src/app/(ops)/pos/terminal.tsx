@@ -5,6 +5,7 @@ import {
   computeSale,
   dec,
   normalizeArabic,
+  normalizePhone,
   percentOf,
   plainNumber,
   toLatinDigits,
@@ -17,6 +18,9 @@ import { useRef, useState, useTransition } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormSheet } from "@/components/admin/form-sheet";
+import { SendReceipt } from "@/components/pos/send-receipt";
+import { receiptWhatsAppText } from "@/lib/receipt-message";
 import { Input } from "@/components/ui/input";
 import { formatAmount } from "@/lib/format";
 import type { PosItem } from "@/lib/sales";
@@ -217,6 +221,7 @@ export function PosTerminal({
   }
 
   const [askCancel, setAskCancel] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
 
   function reset() {
     setCart([]);
@@ -333,7 +338,7 @@ export function PosTerminal({
       }
       if ("ok" in result) {
         reset();
-        router.push(`/pos/receipt/${result.id}`);
+        router.push(`/pos/receipt/${result.id}?done=1`);
       } else {
         setMessage({ kind: "error", text: result.error });
       }
@@ -362,8 +367,12 @@ export function PosTerminal({
           حُفظت الفاتورة على الجهاز (دون اتصال) وتُرسل تلقائياً عند عودة الإنترنت. رقمها المؤقت{" "}
           <bdi dir="ltr">{localReceipt.data.number}</bdi>.
         </Alert>
+        <SendReceipt
+          phone={localReceipt.data.customer ? normalizePhone(localReceipt.data.customer.phone, "SD") : null}
+          text={receiptWhatsAppText(localReceipt.data, localReceipt.settings.footer)}
+        />
         <div className="flex gap-2 print:hidden">
-          <Button type="button" onClick={() => window.print()}>
+          <Button type="button" variant="outline" onClick={() => window.print()}>
             طباعة
           </Button>
           <Button type="button" variant="outline" onClick={() => setLocalReceipt(null)}>
@@ -377,8 +386,180 @@ export function PosTerminal({
     );
   }
 
+  // ملخص الدفع في شريط الجوال
+  const payNote = [
+    dec(num(bankak)).gt(0) ? (dec(num(cashDue)).gt(0) ? "نقداً + بنكك" : "بنكك") : "نقداً",
+    found?.name || customerName.trim() || (customerPhone ? "عميل" : "بلا عميل"),
+  ].join(" · ");
+
+  const payPanel = (
+    <>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <DiscountInput
+            label="خصم الفاتورة"
+            mode={invoiceMode}
+            value={invoiceDiscount}
+            onMode={setInvoiceMode}
+            onValue={setInvoiceDiscount}
+          />
+          <span className="text-xs text-muted-foreground">الخصم كله حتى {maxDiscountPercent}%</span>
+        </div>
+        {overDiscount ? (
+          <p className="text-sm font-semibold text-destructive">
+            الخصم {discountPct.toFixed(1)}% — أقصى خصم {maxDiscountPercent}%. عدّلي الخصم.
+          </p>
+        ) : null}
+        {shortLines.map((l) => (
+          <p key={l.variantId} className="text-sm font-semibold text-destructive">
+            {outOfStockText(l)}
+          </p>
+        ))}
+      </div>
+
+      <dl className="flex flex-col gap-1 border-y border-border py-3 tabular-nums">
+        <div className="flex justify-between">
+          <dt>المجموع</dt>
+          <dd>{sdg(totals?.subtotalSdg ?? 0)}</dd>
+        </div>
+        {totals?.discountSdg.gt(0) ? (
+          <div className="flex justify-between text-muted-foreground">
+            <dt>الخصم</dt>
+            <dd>−{sdg(totals.discountSdg)}</dd>
+          </div>
+        ) : null}
+        <div className="flex justify-between text-2xl font-bold">
+          <dt>الإجمالي</dt>
+          <dd>{sdg(total)}</dd>
+        </div>
+        {exchange && credit ? (
+          <>
+            <div className="flex justify-between text-primary">
+              <dt>
+                رصيد استبدال <bdi dir="ltr">{credit.number}</bdi>
+              </dt>
+              <dd>−{sdg(exchange.usedSdg)}</dd>
+            </div>
+            <div className="flex justify-between font-bold">
+              <dt>المطلوب</dt>
+              <dd>{sdg(due)}</dd>
+            </div>
+            {exchange.cashBackSdg.gt(0) ? (
+              <p className="text-sm font-bold text-warning">يُرد للعميل نقداً: {sdg(exchange.cashBackSdg)}</p>
+            ) : null}
+          </>
+        ) : null}
+      </dl>
+      {totalsError ? <p className="text-sm text-destructive">{totalsError}</p> : null}
+
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-sm font-semibold">نقداً</span>
+          <Input value={cashDue} onChange={(e) => setCash(e.target.value)} inputMode="numeric" dir="ltr" />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-sm font-semibold">بنكك</span>
+          <Input
+            value={bankak}
+            onChange={(e) => {
+              setBankak(e.target.value);
+              setCash(null); // النقد = الباقي تلقائياً
+            }}
+            inputMode="numeric"
+            dir="ltr"
+          />
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => (setBankak(""), setCash(null))}>
+          الكل نقداً
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => (setBankak(due), setCash("0"))}>
+          الكل بنكك
+        </Button>
+      </div>
+      {dec(num(bankak)).gt(0) ? (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-semibold">رقم عملية بنكك (اختياري)</span>
+          <Input value={bankakRef} onChange={(e) => setBankakRef(e.target.value)} dir="ltr" maxLength={60} />
+        </label>
+      ) : null}
+      {dec(num(cashDue)).gt(0) ? (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-semibold">المبلغ المستلم نقداً (لحساب الباقي)</span>
+          <Input value={tendered} onChange={(e) => setTendered(e.target.value)} inputMode="numeric" dir="ltr" />
+          {tendered ? (
+            <span className={`font-bold tabular-nums ${change.lt(0) ? "text-destructive" : ""}`}>
+              {change.lt(0) ? "المستلم أقل من المطلوب" : `الباقي للعميل: ${sdg(change)}`}
+            </span>
+          ) : null}
+        </label>
+      ) : null}
+      {!paidSum.eq(due) && cart.length ? (
+        <p className="text-sm text-destructive">
+          المدفوع {sdg(paidSum)} لا يساوي المطلوب ({sdg(due)}).
+        </p>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+        <Input
+          value={customerPhone}
+          onChange={(e) => changePhone(e.target.value)}
+          placeholder="هاتف العميل (اختياري)"
+          aria-label="هاتف العميل"
+          inputMode="tel"
+          dir="ltr"
+        />
+        <Input
+          value={customerName}
+          onChange={(e) => setCustomerName(e.target.value)}
+          placeholder="اسم العميل (اختياري)"
+          aria-label="اسم العميل"
+        />
+      </div>
+      {found ? (
+        <div className="flex flex-col gap-1 rounded-xl border border-sand bg-gold/10 p-3 text-sm" role="status">
+          <span>
+            عميل مسجّل: <b>{found.name ?? "بلا اسم"}</b>
+            {found.badge ? <span className="ms-1 font-bold text-warning">· {found.badge}</span> : null}
+            <span className="text-muted-foreground">
+              {found.since ? ` · منذ ${found.since}` : ""} · {found.purchases} مشتريات
+            </span>
+          </span>
+          {found.lastItem ? <span className="text-muted-foreground">آخر شراء: {found.lastItem}</span> : null}
+          {found.lastNote ? <span className="text-muted-foreground">ملاحظة: {found.lastNote}</span> : null}
+          {nameDiffers ? (
+            <label className="mt-1 flex min-h-11 cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                checked={renameCustomer}
+                onChange={(e) => setRenameCustomer(e.target.checked)}
+                className="mt-1 size-5 accent-primary"
+              />
+              <span>
+                تغيير الاسم المسجّل من «{found.name}» إلى «{customerName.trim()}»
+                <span className="block text-xs text-muted-foreground">
+                  بدون التحديد يبقى «{found.name}» في سجل العميل، ويُحفظ «{customerName.trim()}» على هذه الفاتورة فقط.
+                </span>
+              </span>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+
+      <Button type="button" className="min-h-14 text-lg max-lg:hidden" disabled={!canPay} onClick={() => submit()}>
+        {pending ? "جارٍ الحفظ…" : `إتمام البيع ${cart.length ? sdg(total) : ""}`}
+      </Button>
+      {cart.length ? (
+        <Button type="button" variant="ghost" className="text-destructive" onClick={() => setAskCancel(true)}>
+          إلغاء الفاتورة
+        </Button>
+      ) : null}
+    </>
+  );
+
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_22rem]">
+    <div className="grid grid-cols-1 gap-4 pb-24 lg:grid-cols-[1fr_22rem] lg:pb-0">
       <section className="flex min-w-0 flex-col gap-3">
         <SyncBar {...sync} />
         {!hasRate ? <Alert variant="destructive">لا يوجد سعر للجنيه — لا يمكن البيع حتى تُدخله المديرة.</Alert> : null}
@@ -515,179 +696,45 @@ export function PosTerminal({
         )}
       </section>
 
-      <aside className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 lg:sticky lg:top-4 lg:self-start">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-2">
-            <DiscountInput
-              label="خصم الفاتورة"
-              mode={invoiceMode}
-              value={invoiceDiscount}
-              onMode={setInvoiceMode}
-              onValue={setInvoiceDiscount}
-            />
-            <span className="text-xs text-muted-foreground">الخصم كله حتى {maxDiscountPercent}%</span>
-          </div>
-          {overDiscount ? (
-            <p className="text-sm font-semibold text-destructive">
-              الخصم {discountPct.toFixed(1)}% — أقصى خصم {maxDiscountPercent}%. عدّلي الخصم.
-            </p>
-          ) : null}
-          {shortLines.map((l) => (
-            <p key={l.variantId} className="text-sm font-semibold text-destructive">
-              {outOfStockText(l)}
-            </p>
-          ))}
-        </div>
-
-        <dl className="flex flex-col gap-1 border-y border-border py-3 tabular-nums">
-          <div className="flex justify-between">
-            <dt>المجموع</dt>
-            <dd>{sdg(totals?.subtotalSdg ?? 0)}</dd>
-          </div>
-          {totals?.discountSdg.gt(0) ? (
-            <div className="flex justify-between text-muted-foreground">
-              <dt>الخصم</dt>
-              <dd>−{sdg(totals.discountSdg)}</dd>
-            </div>
-          ) : null}
-          <div className="flex justify-between text-2xl font-bold">
-            <dt>الإجمالي</dt>
-            <dd>{sdg(total)}</dd>
-          </div>
-          {exchange && credit ? (
-            <>
-              <div className="flex justify-between text-primary">
-                <dt>
-                  رصيد استبدال <bdi dir="ltr">{credit.number}</bdi>
-                </dt>
-                <dd>−{sdg(exchange.usedSdg)}</dd>
-              </div>
-              <div className="flex justify-between font-bold">
-                <dt>المطلوب</dt>
-                <dd>{sdg(due)}</dd>
-              </div>
-              {exchange.cashBackSdg.gt(0) ? (
-                <p className="text-sm font-bold text-warning">يُرد للعميل نقداً: {sdg(exchange.cashBackSdg)}</p>
-              ) : null}
-            </>
-          ) : null}
-        </dl>
-        {totalsError ? <p className="text-sm text-destructive">{totalsError}</p> : null}
-
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-sm font-semibold">نقداً</span>
-            <Input value={cashDue} onChange={(e) => setCash(e.target.value)} inputMode="numeric" dir="ltr" />
-          </label>
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-sm font-semibold">بنكك</span>
-            <Input
-              value={bankak}
-              onChange={(e) => {
-                setBankak(e.target.value);
-                setCash(null); // النقد = الباقي تلقائياً
-              }}
-              inputMode="numeric"
-              dir="ltr"
-            />
-          </label>
-        </div>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => (setBankak(""), setCash(null))}>
-            الكل نقداً
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => (setBankak(due), setCash("0"))}>
-            الكل بنكك
-          </Button>
-        </div>
-        {dec(num(bankak)).gt(0) ? (
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-semibold">رقم عملية بنكك (اختياري)</span>
-            <Input value={bankakRef} onChange={(e) => setBankakRef(e.target.value)} dir="ltr" maxLength={60} />
-          </label>
-        ) : null}
-        {dec(num(cashDue)).gt(0) ? (
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-semibold">المبلغ المستلم نقداً (لحساب الباقي)</span>
-            <Input value={tendered} onChange={(e) => setTendered(e.target.value)} inputMode="numeric" dir="ltr" />
-            {tendered ? (
-              <span className={`font-bold tabular-nums ${change.lt(0) ? "text-destructive" : ""}`}>
-                {change.lt(0) ? "المستلم أقل من المطلوب" : `الباقي للعميل: ${sdg(change)}`}
-              </span>
-            ) : null}
-          </label>
-        ) : null}
-        {!paidSum.eq(due) && cart.length ? (
-          <p className="text-sm text-destructive">
-            المدفوع {sdg(paidSum)} لا يساوي المطلوب ({sdg(due)}).
-          </p>
-        ) : null}
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
-          <Input
-            value={customerPhone}
-            onChange={(e) => changePhone(e.target.value)}
-            placeholder="هاتف العميل (اختياري)"
-            aria-label="هاتف العميل"
-            inputMode="tel"
-            dir="ltr"
-          />
-          <Input
-            value={customerName}
-            onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="اسم العميل (اختياري)"
-            aria-label="اسم العميل"
-          />
-        </div>
-        {found ? (
-          <div className="flex flex-col gap-1 rounded-xl border border-sand bg-gold/10 p-3 text-sm" role="status">
-            <span>
-              عميل مسجّل: <b>{found.name ?? "بلا اسم"}</b>
-              {found.badge ? <span className="ms-1 font-bold text-warning">· {found.badge}</span> : null}
-              <span className="text-muted-foreground"> · {found.purchases} مشتريات</span>
-            </span>
-            {found.lastNote ? <span className="text-muted-foreground">ملاحظة: {found.lastNote}</span> : null}
-            {nameDiffers ? (
-              <label className="mt-1 flex min-h-11 cursor-pointer items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={renameCustomer}
-                  onChange={(e) => setRenameCustomer(e.target.checked)}
-                  className="mt-1 size-5 accent-primary"
-                />
-                <span>
-                  تغيير الاسم المسجّل من «{found.name}» إلى «{customerName.trim()}»
-                  <span className="block text-xs text-muted-foreground">
-                    بدون التحديد يبقى «{found.name}» في سجل العميل، ويُحفظ «{customerName.trim()}» على هذه الفاتورة فقط.
-                  </span>
-                </span>
-              </label>
-            ) : null}
-          </div>
-        ) : null}
-
-        <Button type="button" className="min-h-14 text-lg" disabled={!canPay} onClick={() => submit()}>
-          {pending ? "جارٍ الحفظ…" : `إتمام البيع ${cart.length ? sdg(total) : ""}`}
-        </Button>
-        {cart.length ? (
-          <Button type="button" variant="ghost" className="text-destructive" onClick={() => setAskCancel(true)}>
-            إلغاء الفاتورة
-          </Button>
-        ) : null}
-        <ConfirmDialog
-          open={askCancel}
-          onCancel={() => setAskCancel(false)}
-          onConfirm={() => {
-            reset();
-            setAskCancel(false);
-          }}
-          tone="danger"
-          icon={XCircle}
-          title="إلغاء الفاتورة الحالية؟"
-          description={`تُفرَّغ السلة (${cart.length} ${cart.length === 1 ? "صنف" : "أصناف"} · ${sdg(total)}). لا شيء يُسجَّل.`}
-          confirmLabel="إلغاء الفاتورة"
-        />
+      {/* الحاسوب: لوحة الدفع بجانب الفاتورة */}
+      <aside className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 max-lg:hidden lg:sticky lg:top-4 lg:self-start">
+        {payPanel}
       </aside>
+      {/* الجوال (D-211): شريط ثابت أسفل الشاشة — الإجمالي وإتمام البيع، والدفع والعميل في لوحة تنبثق */}
+      <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t border-border bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden print:hidden">
+        <button
+          type="button"
+          onClick={() => setPayOpen(true)}
+          className="flex min-h-12 min-w-0 flex-1 flex-col items-start rounded-xl px-1 text-start"
+        >
+          <span className="text-lg font-bold tabular-nums">{sdg(due)}</span>
+          <span className="truncate text-xs font-semibold text-primary underline-offset-2">{payNote} · تعديل</span>
+        </button>
+        <Button type="button" className="min-h-12 shrink-0 px-6 text-base" disabled={!canPay} onClick={() => submit()}>
+          {pending ? "جارٍ الحفظ…" : "إتمام البيع"}
+        </Button>
+      </div>
+      <FormSheet open={payOpen} onClose={() => setPayOpen(false)} title="الدفع والعميل">
+        <div className="flex flex-col gap-3">
+          {payOpen ? payPanel : null}
+          <Button type="button" variant="outline" className="min-h-12" onClick={() => setPayOpen(false)}>
+            تم
+          </Button>
+        </div>
+      </FormSheet>
+      <ConfirmDialog
+        open={askCancel}
+        onCancel={() => setAskCancel(false)}
+        onConfirm={() => {
+          reset();
+          setAskCancel(false);
+        }}
+        tone="danger"
+        icon={XCircle}
+        title="إلغاء الفاتورة الحالية؟"
+        description={`تُفرَّغ السلة (${cart.length} ${cart.length === 1 ? "صنف" : "أصناف"} · ${sdg(total)}). لا شيء يُسجَّل.`}
+        confirmLabel="إلغاء الفاتورة"
+      />
     </div>
   );
 }
