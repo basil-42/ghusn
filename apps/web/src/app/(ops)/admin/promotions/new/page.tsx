@@ -23,7 +23,10 @@ export default async function NewPromotionPage() {
         initial={{
           nameAr: "",
           nameEn: "",
+          kind: "PERCENT",
           percent: "",
+          minTotalSdg: "",
+          maxWrapSize: "MEDIUM",
           scope: "CATEGORY",
           categoryIds: [],
           productIds: [],

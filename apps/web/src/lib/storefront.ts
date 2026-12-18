@@ -16,6 +16,7 @@ import { imageFileKey, imageUrl } from "./product-images";
 import { storeVariantLabel } from "./option-labels";
 import { formatAmount } from "./format";
 import { getStockSettings } from "./settings";
+import { onlinePromoPrices, type PricedPromotion } from "./promotions";
 
 /**
  * بيانات المتجر العام. ما يظهر: منتج بضاعة نشط «ظاهر في المتجر» في قسم نشط، وله متغيّر واحد
@@ -80,8 +81,11 @@ export interface StoreProductCard {
   id: string;
   name: string;
   category: string;
-  /** أقل سعر بين المتغيّرات المتاحة (بالجنيه، عدد صحيح كنص). */
+  /** أقل سعر بين المتغيّرات المتاحة بعد العروض (بالجنيه، عدد صحيح كنص). */
   priceSdg: string;
+  /** عرض جارٍ على هذا السعر (D-212): السعر قبله ونسبته — null بلا عرض */
+  listPriceSdg: string | null;
+  promoPercent: string | null;
   hasOptions: boolean;
   /** المتغيّر الوحيد (أو الأرخص) — زر «+» في البطاقة يضيفه مباشرة إن لم تكن هناك خيارات. */
   defaultVariantId: string;
@@ -100,6 +104,7 @@ function cardSelect(sellable: Prisma.ProductVariantWhereInput) {
     nameAr: true,
     nameEn: true,
     createdAt: true,
+    categoryId: true,
     category: { select: { nameAr: true, nameEn: true } },
     images: { orderBy: { sortOrder: "asc" }, take: 1, select: { key: true, fullBleed: true } },
     variants: {
@@ -108,6 +113,8 @@ function cardSelect(sellable: Prisma.ProductVariantWhereInput) {
       select: {
         id: true,
         priceSdg: true,
+        // للعروض فقط (استثناء ما تحت التكلفة) — لا تخرج من الخادم
+        stockLevel: { select: { avgCostUsd: true } },
         colorValueId: true,
         colorValue: { select: { colorHex: true, sortOrder: true } },
       },
@@ -117,8 +124,27 @@ function cardSelect(sellable: Prisma.ProductVariantWhereInput) {
 
 type CardRow = Prisma.ProductGetPayload<{ select: ReturnType<typeof cardSelect> }>;
 
-function toCard(locale: Locale, p: CardRow): StoreProductCard {
-  const priced = p.variants.map((v) => ({ id: v.id, price: dec(v.priceSdg?.toString() ?? "0") }));
+/** عروض المتجر لأصناف البطاقات (D-212). */
+function cardPromos(rows: readonly CardRow[]) {
+  return onlinePromoPrices(
+    rows.flatMap((p) =>
+      p.variants.map((v) => ({
+        variantId: v.id,
+        productId: p.id,
+        categoryId: p.categoryId,
+        priceSdg: v.priceSdg ? dec(v.priceSdg.toString()).toFixed(0) : null,
+        avgCostUsd: v.stockLevel?.avgCostUsd.toString() ?? "0",
+      })),
+    ),
+  );
+}
+
+function toCard(locale: Locale, p: CardRow, promos: Map<string, PricedPromotion>): StoreProductCard {
+  const priced = p.variants.map((v) => {
+    const list = dec(v.priceSdg?.toString() ?? "0");
+    const promo = promos.get(v.id);
+    return { id: v.id, list, price: promo?.unitPriceSdg ?? list, percent: promo?.percent ?? null };
+  });
   const cheapest = priced.reduce((a, b) => (b.price.lt(a.price) ? b : a));
   const image = p.images[0];
   return {
@@ -126,6 +152,8 @@ function toCard(locale: Locale, p: CardRow): StoreProductCard {
     name: nameOf(locale, p.nameAr, p.nameEn),
     category: locale === "en" ? p.category.nameEn : p.category.nameAr,
     priceSdg: cheapest.price.toFixed(0),
+    listPriceSdg: cheapest.percent ? cheapest.list.toFixed(0) : null,
+    promoPercent: cheapest.percent ? cheapest.percent.toFixed() : null,
     hasOptions: p.variants.length > 1,
     defaultVariantId: cheapest.id,
     imageUrl: image ? imageUrl(image.key, "thumb") : null,
@@ -152,7 +180,15 @@ export type StoreSort = "newest" | "price-asc" | "price-desc";
 
 export async function listStoreProducts(
   locale: Locale,
-  opts: { categorySlug?: string; occasionSlug?: string; q?: string; sort?: StoreSort; take?: number } = {},
+  opts: {
+    categorySlug?: string;
+    occasionSlug?: string;
+    q?: string;
+    sort?: StoreSort;
+    take?: number;
+    /** صفحة «العروض» (D-212): المنتجات التي عليها عرض الآن فقط */
+    onSale?: boolean;
+  } = {},
 ): Promise<StoreProductCard[]> {
   const sellable = await sellableVariant();
   // البحث: كل كلمة (بعد توحيد الهمزات والتشكيل) في نص البحث — الاسم والقسم والمناسبات
@@ -168,10 +204,12 @@ export async function listStoreProducts(
     },
     orderBy: { createdAt: "desc" },
     // بلا ترتيب بالسعر: الترتيب من قاعدة البيانات، فالحد يُطبَّق هناك (الاقتراحات، الصفوف)
-    ...(opts.take && !opts.sort ? { take: opts.take } : {}),
+    ...(opts.take && !opts.sort && !opts.onSale ? { take: opts.take } : {}),
     select: cardSelect(sellable),
   });
-  const cards = products.map((p) => toCard(locale, p));
+  const promos = await cardPromos(products);
+  const all = products.map((p) => toCard(locale, p, promos));
+  const cards = opts.onSale ? all.filter((c) => c.promoPercent) : all;
   if (opts.sort === "price-asc") cards.sort((a, b) => dec(a.priceSdg).comparedTo(b.priceSdg));
   if (opts.sort === "price-desc") cards.sort((a, b) => dec(b.priceSdg).comparedTo(a.priceSdg));
   return opts.take ? cards.slice(0, opts.take) : cards;
@@ -206,6 +244,8 @@ export interface StoreVariant {
   /** قيمة الصنف في كل صف (غائب = بلا قيمة في هذا الصف) */
   options: Partial<Record<StoreOptionKind, string>>;
   priceSdg: string;
+  /** عرض جارٍ (D-212): السعر قبله ونسبته ونهايته — null بلا عرض */
+  promo: { listPriceSdg: string; percent: string; name: string; endsDay: string } | null;
   /** «كمية محدودة»: المتاح عند حد التنبيه أو أقل (D-103). العدد نفسه لا يُرسل. */
   limited: boolean;
 }
@@ -243,6 +283,7 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
       descriptionAr: true,
       descriptionEn: true,
       lowStockQty: true,
+      categoryId: true,
       category: { select: { slug: true, nameAr: true, nameEn: true } },
       occasions: {
         where: { occasion: { isActive: true } },
@@ -262,6 +303,7 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
           color: true,
           volume: true,
           priceSdg: true,
+          stockLevel: { select: { avgCostUsd: true } },
           colorValue: optionSelect,
           sizeValue: optionSelect,
           volumeValue: optionSelect,
@@ -270,7 +312,18 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
     },
   });
   if (!p) return null;
-  const available = await availableQtyByVariant(p.variants.map((v) => v.id));
+  const [available, promos] = await Promise.all([
+    availableQtyByVariant(p.variants.map((v) => v.id)),
+    onlinePromoPrices(
+      p.variants.map((v) => ({
+        variantId: v.id,
+        productId: p.id,
+        categoryId: p.categoryId,
+        priceSdg: v.priceSdg ? dec(v.priceSdg.toString()).toFixed(0) : null,
+        avgCostUsd: v.stockLevel?.avgCostUsd.toString() ?? "0",
+      })),
+    ),
+  ]);
   const { lowStockQty } = await getStockSettings();
   const localName = (o: { nameAr: string; nameEn: string | null }) => (locale === "en" && o.nameEn) || o.nameAr;
   // الصفوف: كل نوع له قيمة في صنف واحد على الأقل، بقيمه المختلفة مرتبة
@@ -321,7 +374,19 @@ export async function getStoreProduct(locale: Locale, id: string): Promise<Store
           return o ? [[kind, o.id]] : [];
         }),
       ),
-      priceSdg: dec(v.priceSdg?.toString() ?? "0").toFixed(0),
+      priceSdg: promos.get(v.id)?.unitPriceSdg.toFixed(0) ?? dec(v.priceSdg?.toString() ?? "0").toFixed(0),
+      promo: (() => {
+        const pr = promos.get(v.id);
+        if (!pr) return null;
+        // «حتى» = آخر يوم شامل (النهاية بداية اليوم التالي)
+        const endsDay = shopDay(new Date(pr.endsAt.getTime() - 12 * 3600_000));
+        return {
+          listPriceSdg: pr.listPriceSdg.toFixed(0),
+          percent: pr.percent.toFixed(),
+          name: (locale === "en" && pr.nameEn) || pr.name,
+          endsDay,
+        };
+      })(),
       limited: isLowStock(available.get(v.id) ?? 0, p.lowStockQty?.toString() ?? null, lowStockQty),
     })),
   };
@@ -359,7 +424,8 @@ export async function listRelatedProducts(
       })),
     );
   }
-  return rows.map((r) => toCard(locale, r));
+  const promos = await cardPromos(rows);
+  return rows.map((r) => toCard(locale, r, promos));
 }
 
 export interface StoreOccasion {

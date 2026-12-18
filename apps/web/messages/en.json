@@ -98,7 +98,10 @@
     "related": "You may also like",
     "unavailableTitle": "Out of stock",
     "unavailableText": "This item isn't available right now — it will be back soon. Ask us on WhatsApp, or pick something similar below.",
-    "outOfStock": "Out of stock"
+    "outOfStock": "Out of stock",
+    "offerUntil": "Offer ends {date}",
+    "offerBadge": "−{percent}%",
+    "wasPrice": "was {price}"
   },
   "footer": {
     "rights": "© {year} GHUSN. All rights reserved.",
@@ -134,7 +137,10 @@
     "checkout": "Checkout",
     "loading": "Updating…",
     "decrease": "Decrease",
-    "increase": "Increase"
+    "increase": "Increase",
+    "saved": "You save",
+    "freeWrapLeft": "Add {amount} for free gift wrapping",
+    "freeWrapDone": "Free gift wrapping on this order — pick it at checkout"
   },
   "checkout": {
     "title": "Checkout",
@@ -237,7 +243,8 @@
     "continueToPay": "Continue to payment",
     "payNext": "You'll pay by Bankak in the next step: we hold your order and its price for one hour while you attach the receipt.",
     "heldSummary": "Order held · {count, plural, one {# item} other {# items}}",
-    "edit": "Edit"
+    "edit": "Edit",
+    "savedLine": "You save"
   },
   "errors": {
     "NAME": "Please enter your name.",
@@ -321,7 +328,8 @@
     "thanksNumber": "Your order number",
     "thanksLink": "Order tracking link",
     "deliveryNote": "Once your order is ready, the courier will contact you with the delivery fee before setting out; you pay it to them on delivery.",
-    "confirmOrder": "Confirm order"
+    "confirmOrder": "Confirm order",
+    "wrapFree": "Free"
   },
   "occasion": {
     "empty": "No products are available for this occasion right now.",
@@ -456,5 +464,13 @@
     "backToCart": "Back to cart",
     "bannerText": "You have an unfinished order · {minutes} min left",
     "bannerCta": "Complete payment"
+  },
+  "offers": {
+    "title": "Offers",
+    "subtitle": "On sale now — prices shown after the discount.",
+    "empty": "No offers right now — check back soon.",
+    "until": "until {date}",
+    "freeWrap": "Free gift wrapping on orders over {amount}",
+    "home": "Home"
   }
 }

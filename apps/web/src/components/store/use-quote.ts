@@ -7,7 +7,16 @@ import { keepOnly, type CartItem } from "./cart-store";
 
 export type Quote = Awaited<ReturnType<typeof quoteCartAction>>;
 
-const EMPTY: Quote = { lines: [], subtotalSdg: "0", wrapOptions: [], wrap: null, totalSdg: "0", allAvailable: false };
+const EMPTY: Quote = {
+  lines: [],
+  subtotalSdg: "0",
+  wrapOptions: [],
+  wrap: null,
+  totalSdg: "0",
+  allAvailable: false,
+  savingsSdg: "0",
+  freeWrap: null,
+};
 
 /**
  * أسعار وتوفر السلة من الخادم، تُحدَّث عند تغيّر السلة أو اللغة. الأصناف التي لم تعد معروضة تُسقط.

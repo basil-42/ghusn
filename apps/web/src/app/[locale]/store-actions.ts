@@ -31,7 +31,16 @@ export async function quoteCartAction(locale: string, input: unknown, tier: unkn
   const parsed = items.safeParse(input);
   const wrap = wrapTier.safeParse(tier);
   if (!parsed.success) {
-    return { lines: [], subtotalSdg: "0", wrapOptions: [], wrap: null, totalSdg: "0", allAvailable: false };
+    return {
+      lines: [],
+      subtotalSdg: "0",
+      wrapOptions: [],
+      wrap: null,
+      totalSdg: "0",
+      allAvailable: false,
+      savingsSdg: "0",
+      freeWrap: null,
+    };
   }
   const q = await quoteCart(locale, parsed.data, wrap.success ? wrap.data : null);
   return {

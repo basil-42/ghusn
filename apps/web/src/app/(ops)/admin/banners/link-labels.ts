@@ -7,4 +7,5 @@ export const LINK_LABELS: Record<BannerLink, string> = {
   OCCASION: "مناسبة",
   PRODUCT: "منتج",
   GIFT: "صمّم هديتك",
+  OFFERS: "العروض الجارية",
 };

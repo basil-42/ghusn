@@ -20,6 +20,14 @@ const noop = () => () => {};
 
 const KIND_KEY = { COLOR: "color", SIZE: "size", VOLUME: "volume" } as const;
 
+/** «21 مارس» بتاريخ يوم المحل. */
+const offerDate = (day: string, locale: string) =>
+  new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "ar-SD-u-nu-latn", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T12:00:00Z`));
+
 export function VariantPicker({ variants, dimensions }: { variants: StoreVariant[]; dimensions: StoreDimension[] }) {
   const t = useTranslations("product");
   const locale = useLocale();
@@ -107,7 +115,26 @@ export function VariantPicker({ variants, dimensions }: { variants: StoreVariant
   return (
     // مساحة الشريط المثبّت على الجوال (بدل عنصر فارغ مخفي على الكمبيوتر)
     <div className="flex flex-col gap-4 pb-20 md:pb-0">
-      <p className="text-[26px] font-bold">{price}</p>
+      <div className="flex flex-col gap-1">
+        <p className="flex flex-wrap items-baseline gap-x-3 text-[26px] font-bold">
+          <span className={selected.promo ? "text-danger" : ""}>{price}</span>
+          {selected.promo ? (
+            <>
+              <s className="text-base font-semibold text-muted-foreground">
+                <Price value={selected.promo.listPriceSdg} locale={locale} />
+              </s>
+              <span className="rounded-md bg-danger px-2 py-0.5 text-sm text-white tabular-nums">
+                {t("offerBadge", { percent: selected.promo.percent })}
+              </span>
+            </>
+          ) : null}
+        </p>
+        {selected.promo ? (
+          <p className="text-sm text-muted-foreground">
+            {selected.promo.name} · {t("offerUntil", { date: offerDate(selected.promo.endsDay, locale) })}
+          </p>
+        ) : null}
+      </div>
       {variants.length > 1 ? (
         // مجموعة اختيار بعناصر عادية لا <fieldset>/<legend>: Safari يحسب سطر <legend> مرتين في ارتفاع الحاوية عند أول
         // تحميل، فتظهر مسافة ~32px تحت زر الإضافة حتى أول إعادة رسم

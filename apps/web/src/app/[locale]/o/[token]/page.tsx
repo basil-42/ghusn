@@ -213,7 +213,11 @@ export default async function OrderStatusPage({ params, searchParams }: Props) {
             <span>
               {t("wrap")}: {o.wrap.name}
             </span>
-            <Price value={o.wrap.priceSdg} locale={locale} className="shrink-0" />
+            {/^0(\.0+)?$/.test(o.wrap.priceSdg) ? (
+              <span className="shrink-0 font-semibold text-danger">{t("wrapFree")}</span>
+            ) : (
+              <Price value={o.wrap.priceSdg} locale={locale} className="shrink-0" />
+            )}
           </p>
         ) : null}
         {o.cardMessage ? (

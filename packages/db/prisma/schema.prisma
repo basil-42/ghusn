@@ -1293,59 +1293,63 @@ enum OrderPaymentMethod {
 
 // الطلب: السعر بالجنيه مثبّت عند الإنشاء؛ المخزون محجوز حتى التجهيز ثم يُخصم (StockMovement)
 model Order {
-  id             String             @id
-  number         String             @unique // GHS-2026-000001
+  id              String             @id
+  number          String             @unique // GHS-2026-000001
   // رابط المتابعة للعميل (ضيف) — سرّي وعشوائي
-  trackingToken  String             @unique
-  channel        OrderChannel       @default(WEB)
-  status         OrderStatus        @default(NEW)
-  locale         String             @default("ar")
-  customer       Customer           @relation(fields: [customerId], references: [id])
-  customerId     String
-  customerName   String
-  fulfillment    Fulfillment
-  city           DeliveryCity?
-  address        String?
+  trackingToken   String             @unique
+  channel         OrderChannel       @default(WEB)
+  status          OrderStatus        @default(NEW)
+  locale          String             @default("ar")
+  customer        Customer           @relation(fields: [customerId], references: [id])
+  customerId      String
+  customerName    String
+  fulfillment     Fulfillment
+  city            DeliveryCity?
+  address         String?
   /// موقع التوصيل (D-163): رابط خرائط مُتحقق منه — من «حدّد موقعي» أو رابط يلصقه العميل
-  locationUrl    String?
+  locationUrl     String?
   // المستلم إن كانت هدية لشخص آخر
-  recipientName  String?
-  recipientPhone String?
-  note           String?
-  paymentMethod  OrderPaymentMethod
-  subtotalSdg    Decimal            @db.Decimal(18, 2)
-  totalSdg       Decimal            @db.Decimal(18, 2)
+  recipientName   String?
+  recipientPhone  String?
+  note            String?
+  paymentMethod   OrderPaymentMethod
+  subtotalSdg     Decimal            @db.Decimal(18, 2)
+  totalSdg        Decimal            @db.Decimal(18, 2)
   // التكلفة عند بدء التجهيز (خروج المخزون)، والإيراد عند التسليم بسعر الجنيه لحظتها
-  cogsUsd        Decimal?           @db.Decimal(18, 2)
-  sdgPerUsd      Decimal?           @db.Decimal(18, 6)
-  revenueUsd     Decimal?           @db.Decimal(18, 2)
+  cogsUsd         Decimal?           @db.Decimal(18, 2)
+  sdgPerUsd       Decimal?           @db.Decimal(18, 6)
+  revenueUsd      Decimal?           @db.Decimal(18, 2)
   // رقم الشحنة عند شركة التوصيل
-  courierRef     String?
+  courierRef      String?
   // بنكك: مهلة الدفع 24 ساعة من الإنشاء (D-12)؛ بعدها يُلغى الطلب تلقائياً ويُفك الحجز
-  paymentDueAt   DateTime?
-  preparedAt     DateTime?
-  deliveredAt    DateTime?
-  cancelledAt    DateTime?
-  cancelReason   String?
+  paymentDueAt    DateTime?
+  preparedAt      DateTime?
+  deliveredAt     DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
   // «صمّم هديتك» (D-91): نمط التغليف وسعره مثبّتان عند الطلب، ونص البطاقة
-  wrapStyle      WrapStyle?         @relation(fields: [wrapStyleId], references: [id])
-  wrapStyleId    String?
-  wrapName       String?
-  wrapPriceSdg   Decimal?           @db.Decimal(18, 2)
-  wrapCostUsd    Decimal?           @db.Decimal(18, 2)
-  cardMessage    String?
+  wrapStyle       WrapStyle?         @relation(fields: [wrapStyleId], references: [id])
+  wrapStyleId     String?
+  wrapName        String?
+  wrapPriceSdg    Decimal?           @db.Decimal(18, 2)
+  /// تغليف مجاني فوق مبلغ (D-212): المبلغ المُعفى والعرض — wrapPriceSdg هو ما دفعه العميل
+  wrapFreeSdg     Decimal?           @db.Decimal(18, 2)
+  wrapPromotion   Promotion?         @relation("orderWrapPromotion", fields: [wrapPromotionId], references: [id])
+  wrapPromotionId String?
+  wrapCostUsd     Decimal?           @db.Decimal(18, 2)
+  cardMessage     String?
   /// البطاقة (D-165): الشكل (فارغ = قالب غصن) وسطر «من»
-  cardDesign     CardDesign?        @relation(fields: [cardDesignId], references: [id])
-  cardDesignId   String?
-  cardFrom       String?
+  cardDesign      CardDesign?        @relation(fields: [cardDesignId], references: [id])
+  cardDesignId    String?
+  cardFrom        String?
   // موعد رد العميل على صورة الهدية — ميزة ملغاة (D-99)، يبقى للطلبات القديمة فقط
-  photoDueAt     DateTime?
+  photoDueAt      DateTime?
   // آخر فتح لصفحة الطلب في الإدارة (D-109): يوقف تكرار صوت التنبيه والتصعيد
-  lastOpenedAt   DateTime?
-  lastOpenedBy   User?              @relation("orderOpenedBy", fields: [lastOpenedById], references: [id])
-  lastOpenedById String?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
+  lastOpenedAt    DateTime?
+  lastOpenedBy    User?              @relation("orderOpenedBy", fields: [lastOpenedById], references: [id])
+  lastOpenedById  String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   lines          OrderLine[]
   history        OrderStatusHistory[]
@@ -1400,9 +1404,15 @@ model OrderLine {
   /// التغليف (D-165): حجم القطعة وسعر تغليف الواحدة وقت الطلب — فارغان إن لم تُغلّف. المواد تُخصم بهما
   wrapSize         WrapSize?
   wrapUnitPriceSdg Decimal?       @db.Decimal(18, 2)
+  /// العرض وقت الطلب (D-212): unitPriceSdg = سعر العرض، والسعر قبله هنا
+  promotion        Promotion?     @relation(fields: [promotionId], references: [id])
+  promotionId      String?
+  promoPercent     Decimal?       @db.Decimal(5, 2)
+  listPriceSdg     Decimal?       @db.Decimal(18, 2)
 
   @@index([orderId])
   @@index([variantId])
+  @@index([promotionId])
 }
 
 // سجل الحالات: من، إلى، متى، من الموظفة، ولماذا (customer-journey §2)
@@ -1604,6 +1614,7 @@ enum BannerLink {
   OCCASION // مناسبة (linkTarget = slug)
   PRODUCT // منتج (linkTarget = id)
   GIFT // صفحة «صمّم هديتك»
+  OFFERS // صفحة العروض الجارية (D-212)
 }
 
 /// بانرات الرئيسية (D-101): حتى 3 تظهر بالترتيب، بصورة للكمبيوتر وأخرى اختيارية للجوال ومدة اختيارية
@@ -1807,6 +1818,8 @@ model Promotion {
   updatedAt   DateTime       @updatedAt
   deletedAt   DateTime?
   saleLines   SaleLine[]
+  orderLines  OrderLine[]
+  wrapOrders  Order[]        @relation("orderWrapPromotion")
 
   @@index([startsAt, endsAt])
 }
