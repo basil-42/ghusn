@@ -8,7 +8,8 @@ export type CoreErrorCode =
   | "INVALID_TRANSITION"
   | "INSUFFICIENT_STOCK"
   | "COST_REQUIRED"
-  | "COUNT_REQUIRED";
+  | "COUNT_REQUIRED"
+  | "PROMO_DISCOUNT";
 
 /** خطأ منطق عمل بكود ثابت، حتى تعرضه الواجهة برسالة عربية مناسبة. */
 export class CoreError extends Error {

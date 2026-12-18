@@ -86,6 +86,8 @@ const GROUPS: Group[] = [
           // الألوان والمقاسات والأحجام بالعربي والإنجليزي (D-177)
           { href: "/admin/options", label: "الخيارات", permission: { product: ["update"] } },
           { href: "/admin/pricing", label: "الأسعار", permission: { price: ["approve"] } },
+          // العروض والتخفيضات (D-212)
+          { href: "/admin/promotions", label: "العروض", permission: { promotion: ["manage"] } },
           { href: "/admin/labels", label: "الملصقات", permission: { product: ["read"] } },
         ],
       },

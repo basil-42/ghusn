@@ -117,6 +117,15 @@ export const ROLE_ITEMS: readonly RoleItem[] = [
     requires: ["product.read"],
     sensitive: true,
   },
+  {
+    key: "promotion",
+    group: "products",
+    label: "العروض والتخفيضات",
+    hint: "إنشاء العروض وتعديلها وإيقافها — تغيّر أسعار البيع",
+    grants: { promotion: ["manage"] },
+    requires: ["product.read"],
+    sensitive: true,
+  },
 
   { key: "stock.read", group: "stock", label: "العرض", hint: "الكميات وحركة المخزون", grants: { stock: ["read"] } },
   {

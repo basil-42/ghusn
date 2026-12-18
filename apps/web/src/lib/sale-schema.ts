@@ -23,6 +23,8 @@ export const saleSchema = z.object({
           .transform(clean)
           .refine((v) => /^\d{1,6}(\.\d{1,3})?$/.test(v) && dec(v).gt(0), "الكمية غير صحيحة"),
         lineDiscountSdg: whole("خصم الصنف"),
+        // العرض الذي طبّقه الجهاز (D-212) — للتنبيه إن تغيّر قبل الإرسال؛ الخادم يحسب السعر بنفسه
+        promotionId: z.string().max(40).nullish(),
       }),
     )
     .min(1, "الفاتورة فارغة")

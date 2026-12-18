@@ -4,6 +4,7 @@ export * from "./money";
 export * from "./landed-cost";
 export * from "./costing";
 export * from "./pricing";
+export * from "./promotion";
 export * from "./profit";
 export * from "./phone";
 export * from "./exchange-rate";

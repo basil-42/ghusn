@@ -25,6 +25,7 @@ import { SELLING_CURRENCY, getRateAt } from "./exchange-rates";
 import { currentSellingRate } from "./pricing";
 import { accessKeyOf, discountLimitFor } from "./auth/limits";
 import { posWallets } from "./settings";
+import { activePromotions, pricePromotions, type PricedPromotion } from "./promotions";
 
 export class SaleError extends Error {}
 
@@ -43,10 +44,38 @@ export interface PosItem {
   unit: string;
   priceSdg: string | null;
   stockQty: string;
+  /** عرض جارٍ (D-212): السعر بعده، ونهايته لجهاز دون اتصال. السعر الأصلي في priceSdg. */
+  promo: { id: string; name: string; percent: string; priceSdg: string; endsAt: string } | null;
 }
 
-function toItem(v: Prisma.ProductVariantGetPayload<{ include: { product: true; stockLevel: true } }>): PosItem {
+type VariantRow = Prisma.ProductVariantGetPayload<{ include: { product: true; stockLevel: true } }>;
+
+/** أسعار العروض الجارية في المحل لهذه الأصناف (بتكلفتها وسعر الجنيه الحاليين). */
+async function inStorePromos(variants: readonly VariantRow[], at: Date = new Date()) {
+  const [promos, rate] = await Promise.all([activePromotions(at, "inStore"), currentSellingRate()]);
+  return pricePromotions(variants.map(promoItemOf), promos, rate);
+}
+
+const promoItemOf = (v: VariantRow) => ({
+  variantId: v.id,
+  productId: v.productId,
+  categoryId: v.product.categoryId,
+  priceSdg: v.priceSdg ? dec(v.priceSdg.toString()).toFixed(0) : null,
+  avgCostUsd: v.stockLevel?.avgCostUsd.toString() ?? "0",
+});
+
+function toItem(v: VariantRow, promos: Map<string, PricedPromotion>): PosItem {
+  const promo = promos.get(v.id);
   return {
+    promo: promo
+      ? {
+          id: promo.id,
+          name: promo.name,
+          percent: promo.percent.toFixed(),
+          priceSdg: promo.unitPriceSdg.toFixed(0),
+          endsAt: promo.endsAt.toISOString(),
+        }
+      : null,
     variantId: v.id,
     label: [v.product.nameAr, variantLabel(v)].filter(Boolean).join(" · "),
     sku: v.sku,
@@ -64,7 +93,8 @@ export async function listPosCatalog(): Promise<(PosItem & { searchText: string 
     include: { product: true, stockLevel: true },
     orderBy: [{ product: { nameAr: "asc" } }, { sortOrder: "asc" }],
   });
-  return variants.map((v) => ({ ...toItem(v), searchText: v.product.searchText }));
+  const promos = await inStorePromos(variants);
+  return variants.map((v) => ({ ...toItem(v, promos), searchText: v.product.searchText }));
 }
 
 /** مسح الباركود أو SKU: تطابق تام أولاً، وإلا بحث بالاسم. */
@@ -76,7 +106,10 @@ export async function findPosItems(query: string): Promise<PosItem[]> {
     include: { product: true, stockLevel: true },
     take: 1,
   });
-  if (exact.length) return exact.map(toItem);
+  if (exact.length) {
+    const promos = await inStorePromos(exact);
+    return exact.map((v) => toItem(v, promos));
+  }
   const terms = searchTerms(code);
   if (terms.length === 0) return [];
   const variants = await prisma.productVariant.findMany({
@@ -85,13 +118,14 @@ export async function findPosItems(query: string): Promise<PosItem[]> {
     orderBy: [{ product: { nameAr: "asc" } }, { sortOrder: "asc" }],
     take: 12,
   });
-  return variants.map(toItem);
+  const promos = await inStorePromos(variants);
+  return variants.map((v) => toItem(v, promos));
 }
 
 export interface SaleInput {
   /** معرّف يولَّده الجهاز (D-61): إعادة الإرسال لا تكرر البيع. */
   id: string;
-  lines: { variantId: string; qty: string; lineDiscountSdg: string }[];
+  lines: { variantId: string; qty: string; lineDiscountSdg: string; promotionId?: string | null }[];
   invoiceDiscountSdg: string;
   payments: { method: PaymentMethod; amountSdg: string; reference: string | null }[];
   cashTenderedSdg: string | null;
@@ -145,9 +179,13 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
       throw new SaleError(`${v.product.nameAr}: الكمية بالحبة عدد صحيح.`);
     }
   }
-  // سعر الوحدة: من القاعدة؛ ودون اتصال السعر الذي دفعه العميل (من نسخة الجهاز) مع تنبيه إن تغيّر
+  // العروض السارية لحظة البيع (D-212): الخادم يحسب سعر العرض بنفسه — أكبر نسبة، ولا تحت التكلفة
+  const saleAt = offline?.createdAt ?? new Date();
+  const applied = pricePromotions(variants.map(promoItemOf), await activePromotions(saleAt, "inStore"), rate);
+  // سعر الوحدة: من القاعدة (بعد العرض)؛ ودون اتصال السعر الذي دفعه العميل (من نسخة الجهاز) مع تنبيه إن تغيّر
+  const listPrice = (id: string) => dec(byId.get(id)?.priceSdg?.toString() ?? "0").toFixed(0);
   const unitPrice = (id: string): string => {
-    const current = dec(byId.get(id)?.priceSdg?.toString() ?? "0").toFixed(0);
+    const current = applied.get(id)?.unitPriceSdg.toFixed(0) ?? listPrice(id);
     if (!offline) return current;
     const used = offline.unitPrices[id];
     if (!used || !/^\d{1,12}$/.test(used)) throw new SaleError("سعر الصنف مفقود في فاتورة دون اتصال.");
@@ -155,6 +193,22 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
     if (used !== current && !review.includes(note)) review.push(note);
     return used;
   };
+  // السطر بعرض: سعره سعر العرض (دون اتصال: دُفع سعر العرض فعلاً)
+  const promoOf = (id: string) => {
+    const a = applied.get(id);
+    return a && unitPrice(id) === a.unitPriceSdg.toFixed(0) ? a : null;
+  };
+  for (const l of input.lines) {
+    // الجهاز يحمل نسخة العروض (تتحدث كل 30 ثانية): عرض بدأ أو أُوقف للتو ← رسالة واضحة بدل فرق المبلغ
+    if (!offline && l.promotionId !== undefined && (l.promotionId ?? null) !== (promoOf(l.variantId)?.id ?? null)) {
+      throw new SaleError(
+        `تغيّر العرض على «${byId.get(l.variantId)?.product.nameAr}» الآن — احذفي الصنف وأضيفيه من جديد.`,
+      );
+    }
+    if (promoOf(l.variantId) && dec(l.lineDiscountSdg).gt(0) && !offline) {
+      throw new SaleError(`«${byId.get(l.variantId)?.product.nameAr}» عليه عرض — لا خصم إضافي عليه.`);
+    }
+  }
 
   let totals;
   try {
@@ -163,7 +217,9 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
         key: l.variantId,
         qty: l.qty,
         unitPriceSdg: unitPrice(l.variantId),
+        // دون اتصال: خصم يدوي على سطر بعرض (جهاز قديم) يُقبل كما بيع ويُعامل كسطر عادي
         lineDiscountSdg: l.lineDiscountSdg,
+        promo: !!promoOf(l.variantId) && !(offline && dec(l.lineDiscountSdg).gt(0)),
       })),
       input.invoiceDiscountSdg,
     );
@@ -196,8 +252,9 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
   // حد الخصم من دور البائعة (D-194)
   const maxDiscountPercent = await discountLimitFor(await accessKeyOf(cashierId));
   const avg = (id: string) => byId.get(id)?.stockLevel?.avgCostUsd.toString() ?? "0";
+  // نسبة الخصم اليدوي من الأسطر بلا عرض (D-212)
   const discount = checkDiscount({
-    subtotalSdg: totals.subtotalSdg,
+    subtotalSdg: totals.eligibleSubtotalSdg,
     discountSdg: totals.discountSdg,
     maxDiscountPercent,
     sdgPerUsd: rate,
@@ -249,6 +306,13 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
     throw new SaleError(reasons.join(" "));
   }
 
+  // الأسطر التي طُبِّق عليها عرض فعلاً (سطر بخصم يدوي دون اتصال يُعامل كسطر عادي)
+  const promoLines = new Map(
+    input.lines.flatMap((l) => {
+      const a = promoOf(l.variantId);
+      return a && !(offline && dec(l.lineDiscountSdg).gt(0)) ? [[l.variantId, a] as const] : [];
+    }),
+  );
   const wallets = await posWallets();
   const now = offline?.createdAt ?? new Date();
 
@@ -365,6 +429,13 @@ export async function createSale(input: SaleInput, cashierId: string): Promise<{
           unitCostUsd: unitCost.toFixed(6),
           costUsd: costUsd.toFixed(2),
           sortOrder: input.lines.findIndex((x) => x.variantId === l.key),
+          ...(promoLines.has(l.key)
+            ? {
+                promotionId: promoLines.get(l.key)?.id,
+                promoPercent: promoLines.get(l.key)?.percent.toFixed(2),
+                listPriceSdg: promoLines.get(l.key)?.listPriceSdg.toFixed(2),
+              }
+            : {}),
         });
         movements.push({
           variantId: l.key,
@@ -475,7 +546,7 @@ export async function getReceipt(id: string) {
   const s = await prisma.sale.findUnique({
     where: { id },
     include: {
-      lines: { orderBy: { sortOrder: "asc" } },
+      lines: { orderBy: { sortOrder: "asc" }, include: { promotion: { select: { nameAr: true } } } },
       payments: true,
       cashier: { select: { name: true } },
       customer: { select: { phone: true, name: true } },
@@ -511,6 +582,14 @@ export async function getReceipt(id: string) {
         .minus(l.lineDiscountSdg.toString())
         .toString(),
       netSdg: l.netSdg.toString(),
+      // العرض المطبَّق (D-212): السعر قبله واسمه ونسبته
+      promo: l.listPriceSdg
+        ? {
+            name: l.promotion?.nameAr ?? "عرض",
+            percent: dec(l.promoPercent?.toString() ?? "0").toFixed(),
+            listPriceSdg: l.listPriceSdg.toString(),
+          }
+        : null,
     })),
     payments: s.payments.map((p) => ({ method: p.method, amountSdg: p.amountSdg.toString(), reference: p.reference })),
   };

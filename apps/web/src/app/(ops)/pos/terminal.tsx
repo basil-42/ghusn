@@ -47,6 +47,10 @@ const clean = (v: string) =>
     .replace("٫", ".");
 const num = (v: string) => (/^\d+(\.\d+)?$/.test(clean(v)) ? clean(v) : "0");
 const sdg = (v: { toString(): string }) => `${formatAmount(v.toString(), 0)} ج.س`;
+/** سعر السطر: سعر العرض إن وُجد (D-212)، وإلا السعر الأصلي. */
+const priceOf = (l: CartLine) => l.promo?.priceSdg ?? l.priceSdg ?? "0";
+/** عرض انتهى على جهاز دون اتصال لا يُطبَّق. */
+const livePromo = (p: PosItem["promo"]) => (p && new Date(p.endsAt) > new Date() ? p : null);
 
 /** خصم بالنسبة أو بالمبلغ ← مبلغ صحيح بالجنيه (النسبة تُقرَّب للأسفل). */
 function discountAmount(base: { toString(): string }, mode: Mode, value: string): string {
@@ -120,7 +124,7 @@ export function PosTerminal({
     setCart((c) => {
       const found = c.find((l) => l.variantId === item.variantId);
       if (found) return c.map((l) => (l === found ? { ...l, qty: dec(num(l.qty)).plus(1).toFixed() } : l));
-      return [...c, { ...item, qty: "1", discountMode: "amount", discount: "" }];
+      return [...c, { ...item, promo: livePromo(item.promo), qty: "1", discountMode: "amount", discount: "" }];
     });
     if (refocus) scanRef.current?.focus();
     return null;
@@ -173,23 +177,27 @@ export function PosTerminal({
   if (cart.length) {
     try {
       const lines = cart.map((l) => {
-        const gross = dec(num(l.qty))
-          .mul(l.priceSdg ?? "0")
-          .toDecimalPlaces(0);
+        const gross = dec(num(l.qty)).mul(priceOf(l)).toDecimalPlaces(0);
         return {
           key: l.variantId,
           qty: num(l.qty),
-          unitPriceSdg: l.priceSdg ?? "0",
-          lineDiscountSdg: discountAmount(gross, l.discountMode, l.discount),
+          unitPriceSdg: priceOf(l),
+          // صنف بعرض: لا خصم يدوي عليه، ولا نصيب له من خصم الفاتورة (D-212)
+          lineDiscountSdg: l.promo ? "0" : discountAmount(gross, l.discountMode, l.discount),
+          promo: !!l.promo,
         };
       });
-      const afterLines = lines.reduce(
-        (acc, l) => acc.plus(dec(l.qty).mul(l.unitPriceSdg).toDecimalPlaces(0)).minus(l.lineDiscountSdg),
-        dec(0),
-      );
+      const afterLines = lines
+        .filter((l) => !l.promo)
+        .reduce(
+          (acc, l) => acc.plus(dec(l.qty).mul(l.unitPriceSdg).toDecimalPlaces(0)).minus(l.lineDiscountSdg),
+          dec(0),
+        );
       totals = computeSale(lines, discountAmount(afterLines, invoiceMode, invoiceDiscount));
     } catch {
-      totalsError = "تحققي من الكميات والخصومات (الخصم لا يزيد عن المبلغ).";
+      totalsError = cart.some((l) => l.promo)
+        ? "تحققي من الكميات والخصومات — خصم الفاتورة على الأصناف بلا عرض فقط، ولا يزيد عن مبلغها."
+        : "تحققي من الكميات والخصومات (الخصم لا يزيد عن المبلغ).";
     }
   }
   const total = totals?.totalSdg.toFixed(0) ?? "0";
@@ -199,7 +207,9 @@ export function PosTerminal({
   const cashDue = cash ?? dec(due).minus(num(bankak)).toFixed(0);
   const paidSum = dec(num(cashDue)).plus(num(bankak));
   const change = tendered ? dec(num(tendered)).minus(num(cashDue)) : dec(0);
-  const discountPct = totals && totals.subtotalSdg.gt(0) ? totals.discountSdg.div(totals.subtotalSdg).mul(100) : dec(0);
+  // نسبة الخصم اليدوي من الأسطر بلا عرض (D-212)
+  const discountPct =
+    totals && totals.eligibleSubtotalSdg.gt(0) ? totals.discountSdg.div(totals.eligibleSubtotalSdg).mul(100) : dec(0);
   // القواعد (D-150): خصم فوق حد الضبط، أو كمية أكثر من الرصيد — ممنوعان، والزر معطّل
   const overDiscount = discountPct.gt(maxDiscountPercent);
   const shortLines = cart.filter((l) => dec(num(l.qty)).gt(l.stockQty));
@@ -272,7 +282,8 @@ export function PosTerminal({
           id: l.variantId,
           label: l.label,
           qty: num(l.qty),
-          unitPriceSdg: l.priceSdg ?? "0",
+          unitPriceSdg: priceOf(l),
+          promo: l.promo ? { name: l.promo.name, percent: l.promo.percent, listPriceSdg: l.priceSdg ?? "0" } : null,
           lineDiscountSdg: line?.lineDiscountSdg.toFixed(0) ?? "0",
           amountSdg: line ? line.grossSdg.minus(line.lineDiscountSdg).toFixed(0) : "0",
         };
@@ -289,7 +300,7 @@ export function PosTerminal({
           ...input,
           createdAt: createdAt.toISOString(),
           localNumber,
-          unitPrices: Object.fromEntries(cart.map((l) => [l.variantId, l.priceSdg ?? "0"])),
+          unitPrices: Object.fromEntries(cart.map((l) => [l.variantId, priceOf(l)])),
         },
         receipt: data,
         status: "pending",
@@ -316,6 +327,7 @@ export function PosTerminal({
           variantId: l.variantId,
           qty: num(l.qty),
           lineDiscountSdg: t.lines.find((x) => x.key === l.variantId)?.lineDiscountSdg.toFixed(0) ?? "0",
+          promotionId: l.promo?.id ?? null,
         })),
         invoiceDiscountSdg: t.invoiceDiscountSdg.toFixed(0),
         payments: [
@@ -603,7 +615,12 @@ export function PosTerminal({
                   >
                     <span>{c.label}</span>
                     {dec(c.stockQty).gt(0) ? (
-                      <span className="text-sm tabular-nums">{c.priceSdg ? sdg(c.priceSdg) : "بلا سعر"}</span>
+                      <span className="text-sm tabular-nums">
+                        {c.priceSdg ? sdg(livePromo(c.promo)?.priceSdg ?? c.priceSdg) : "بلا سعر"}
+                        {livePromo(c.promo) ? (
+                          <span className="ms-1 font-bold text-warning">−{c.promo?.percent}%</span>
+                        ) : null}
+                      </span>
                     ) : (
                       <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-bold text-destructive">
                         نفد في النظام
@@ -630,8 +647,15 @@ export function PosTerminal({
                     <div className="min-w-0">
                       <p className="font-semibold">{l.label}</p>
                       <p className="text-xs text-muted-foreground tabular-nums">
-                        {sdg(l.priceSdg ?? "0")} · الرصيد {plainNumber(l.stockQty)}
+                        {sdg(priceOf(l))}
+                        {l.promo ? <s className="ms-1">{formatAmount(l.priceSdg ?? "0", 0)}</s> : null} · الرصيد{" "}
+                        {plainNumber(l.stockQty)}
                       </p>
+                      {l.promo ? (
+                        <p className="text-xs font-bold text-warning">
+                          عرض «{l.promo.name}» −{l.promo.percent}%
+                        </p>
+                      ) : null}
                       {dec(num(l.qty)).gt(l.stockQty) ? (
                         <p className="text-xs font-bold text-destructive">يكفي {plainNumber(l.stockQty)} فقط</p>
                       ) : null}
@@ -671,13 +695,15 @@ export function PosTerminal({
                     >
                       <Plus aria-hidden />
                     </Button>
-                    <DiscountInput
-                      label="خصم الصنف"
-                      mode={l.discountMode}
-                      value={l.discount}
-                      onMode={(m) => update(l.variantId, { discountMode: m })}
-                      onValue={(v) => update(l.variantId, { discount: v })}
-                    />
+                    {l.promo ? null : (
+                      <DiscountInput
+                        label="خصم الصنف"
+                        mode={l.discountMode}
+                        value={l.discount}
+                        onMode={(m) => update(l.variantId, { discountMode: m })}
+                        onValue={(v) => update(l.variantId, { discount: v })}
+                      />
+                    )}
                     <Button
                       type="button"
                       variant="ghost"

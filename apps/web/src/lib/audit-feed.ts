@@ -685,6 +685,7 @@ export async function auditFeed(f: FeedFilter): Promise<FeedItem[]> {
                 e.type === "PRODUCT_UPDATED" ||
                 e.type === "PRODUCT_ARCHIVED" ||
                 e.type === "PRODUCT_RESTORED" ||
+                e.type.startsWith("PROMOTION_") ||
                 e.type === "CATEGORY_UPDATED"
                   ? "prices"
                   : "users",
@@ -706,7 +707,18 @@ export async function auditFeed(f: FeedFilter): Promise<FeedItem[]> {
         .findMany({
           where: {
             createdAt: range,
-            type: { in: ["PRODUCT_UPDATED", "PRODUCT_ARCHIVED", "PRODUCT_RESTORED", "CATEGORY_UPDATED"] },
+            type: {
+              in: [
+                "PRODUCT_UPDATED",
+                "PRODUCT_ARCHIVED",
+                "PRODUCT_RESTORED",
+                "CATEGORY_UPDATED",
+                "PROMOTION_CREATED",
+                "PROMOTION_UPDATED",
+                "PROMOTION_STOPPED",
+                "PROMOTION_DELETED",
+              ],
+            },
           },
           take: TAKE,
           include: { actor: { select: { name: true } } },

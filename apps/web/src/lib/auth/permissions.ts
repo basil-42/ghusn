@@ -24,6 +24,8 @@ export const statements = {
   // «approve»/«approveAll» اعتماد التسويات ونتيجة الجرد — للمالك وحده
   stock: ["read", "adjust", "manage", "approve", "approveAll"],
   price: ["approve"],
+  // العروض والتخفيضات (D-212): إنشاؤها وتعديلها وإيقافها
+  promotion: ["manage"],
   // «approve»: الإشراف على نقطة البيع (مراجعة فواتير دون اتصال، ورديات الآخرين) — لا موافقات على البيع (D-150)
   pos: ["sell", "approve"],
   sale: ["read"],
@@ -60,6 +62,7 @@ export const roles = {
     shipmentCost: ["create", "void", "outside"],
     stock: ["read", "adjust", "manage", "approve", "approveAll"],
     price: ["approve"],
+    promotion: ["manage"],
     pos: ["sell", "approve"],
     sale: ["read"],
     saleReturn: ["approveLate"],
