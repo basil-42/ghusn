@@ -148,17 +148,17 @@ export function HeroCarousel({
               </Link>
             ) : (
               <>
-                {/* تظليل جهة النص (D-155، D-214): أخضر صافٍ خلف الكلام ثم انتقال قصير ينتهي قبل الصورة —
+                {/* تظليل جهة النص (D-155، D-214): تدرج خطي منتظم من جهة الكلام على كامل العرض —
                     الجوال من الأسفل، والكمبيوتر من جهة الكلام الثابتة */}
                 <span
                   aria-hidden
                   className="absolute inset-0 -z-10 md:hidden"
-                  style={{ backgroundImage: textScrim("to top", 34, 66) }}
+                  style={{ backgroundImage: textScrim("to top") }}
                 />
                 <span
                   aria-hidden
                   className="absolute inset-0 -z-10 hidden md:block"
-                  style={{ backgroundImage: textScrim(b.textSide === "LEFT" ? "to right" : "to left", 44, 68) }}
+                  style={{ backgroundImage: textScrim(b.textSide === "LEFT" ? "to right" : "to left") }}
                 />
                 {/* الشارة في الزاوية العليا من جهة النص، بخلفية داكنة تُقرأ فوق أي صورة */}
                 {b.badge ? (
