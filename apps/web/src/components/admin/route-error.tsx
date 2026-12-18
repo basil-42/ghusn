@@ -21,6 +21,31 @@ export function RouteError({
   useEffect(() => {
     console.error(error);
   }, [error]);
+  // صفحة فُتحت قبل تحديث النظام (D-215): إجراءاتها لم تعد معروفة للخادم الجديد — يكفي تحديث الصفحة
+  const stale = /server action|UnrecognizedAction|ChunkLoadError|Loading chunk|dynamically imported module/i.test(
+    `${error.name} ${error.message}`,
+  );
+  if (stale) {
+    return (
+      <div
+        role="alert"
+        className="mx-auto flex max-w-md flex-col items-center gap-4 rounded-2xl border border-border bg-card p-6 text-center"
+      >
+        <span className="flex size-12 items-center justify-center rounded-full bg-sage/15">
+          <RotateCcw aria-hidden className="size-6 text-forest" />
+        </span>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-lg font-bold">تم تحديث النظام</h1>
+          <p className="text-sm text-muted-foreground">
+            هذه الصفحة فُتحت قبل التحديث. حدّثي الصفحة ثم أعيدي ما كنتِ تفعلينه — لم يُحفظ الإجراء الأخير.
+          </p>
+        </div>
+        <Button type="button" onClick={() => window.location.reload()}>
+          <RotateCcw aria-hidden /> تحديث الصفحة
+        </Button>
+      </div>
+    );
+  }
   return (
     <div
       role="alert"
@@ -39,6 +64,14 @@ export function RouteError({
             رقم الخطأ:{" "}
             <bdi dir="ltr" className="select-all font-mono">
               {error.digest}
+            </bdi>
+          </p>
+        ) : error.message ? (
+          // خطأ في المتصفح بلا رقم من الخادم (D-215): نصه المختصر يكفي لمعرفة مكانه — لا بيانات فيه
+          <p className="text-xs text-muted-foreground">
+            التفاصيل:{" "}
+            <bdi dir="ltr" className="select-all break-all font-mono">
+              {`${error.name}: ${error.message}`.slice(0, 160)}
             </bdi>
           </p>
         ) : null}
