@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@/i18n/navigation";
-import { textAtStart } from "@/lib/banner-side";
+import { textAtStart, textScrim } from "@/lib/banner-side";
 import type { StoreBanner } from "@/lib/banners";
 
 const INTERVAL_MS = 6000;
@@ -148,10 +148,17 @@ export function HeroCarousel({
               </Link>
             ) : (
               <>
-                {/* تدرج من جهة النص: يجعل الكلام مقروءاً فوق أي صورة (جهة ثابتة على الكمبيوتر، D-155) */}
+                {/* تظليل جهة النص (D-155، D-214): أخضر صافٍ خلف الكلام ثم انتقال قصير ينتهي قبل الصورة —
+                    الجوال من الأسفل، والكمبيوتر من جهة الكلام الثابتة */}
                 <span
                   aria-hidden
-                  className={`absolute inset-0 -z-10 bg-linear-to-t from-forest/95 via-forest/70 via-40% to-transparent to-75% md:from-forest/90 md:via-forest/70 md:to-70% ${b.textSide === "LEFT" ? "md:bg-linear-to-r" : "md:bg-linear-to-l"}`}
+                  className="absolute inset-0 -z-10 md:hidden"
+                  style={{ backgroundImage: textScrim("to top", 34, 66) }}
+                />
+                <span
+                  aria-hidden
+                  className="absolute inset-0 -z-10 hidden md:block"
+                  style={{ backgroundImage: textScrim(b.textSide === "LEFT" ? "to right" : "to left", 44, 68) }}
                 />
                 {/* الشارة في الزاوية العليا من جهة النص، بخلفية داكنة تُقرأ فوق أي صورة */}
                 {b.badge ? (
