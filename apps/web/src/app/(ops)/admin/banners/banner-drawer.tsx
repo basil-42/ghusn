@@ -721,9 +721,7 @@ function BannerPreview({
               aria-hidden
               className="absolute inset-0 -z-10"
               style={{
-                backgroundImage: mobile
-                  ? textScrim("to top", 34, 66)
-                  : textScrim(side === "RIGHT" ? "to left" : "to right", 44, 68),
+                backgroundImage: mobile ? textScrim("to top") : textScrim(side === "RIGHT" ? "to left" : "to right"),
               }}
             />
             {badge ? (
