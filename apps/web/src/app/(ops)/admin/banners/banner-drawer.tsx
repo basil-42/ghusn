@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog, useConfirmForm } from "@/components/ui/confirm-dialog";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { useActionToast } from "@/components/ui/toast";
-import { textAtStart } from "@/lib/banner-side";
+import { textAtStart, textScrim } from "@/lib/banner-side";
 import type { AdminBanner } from "@/lib/banners";
 import { cn } from "@/lib/utils";
 import { deleteBannerAction, saveBannerAction, type FormState } from "./actions";
@@ -716,16 +716,15 @@ function BannerPreview({
         )}
         {hasText ? null : (
           <>
+            {/* نفس تظليل المتجر (D-214) */}
             <span
               aria-hidden
-              className={cn(
-                "absolute inset-0 -z-10",
-                mobile
-                  ? "bg-linear-to-t from-forest/95 via-forest/70 via-40% to-transparent to-75%"
-                  : side === "RIGHT"
-                    ? "bg-linear-to-l from-forest/90 via-forest/70 to-transparent to-70%"
-                    : "bg-linear-to-r from-forest/90 via-forest/70 to-transparent to-70%",
-              )}
+              className="absolute inset-0 -z-10"
+              style={{
+                backgroundImage: mobile
+                  ? textScrim("to top", 34, 66)
+                  : textScrim(side === "RIGHT" ? "to left" : "to right", 44, 68),
+              }}
             />
             {badge ? (
               <span
