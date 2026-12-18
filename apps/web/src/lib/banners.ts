@@ -26,6 +26,8 @@ function hrefOf(type: BannerLink, target: string | null): string {
       return target ? `/p/${target}` : "/products";
     case "GIFT":
       return "/gift";
+    case "OFFERS":
+      return "/offers";
     default:
       return "/products";
   }
@@ -193,7 +195,7 @@ async function upload(file: File): Promise<string> {
 }
 
 async function assertTarget(type: BannerLink, target: string | null) {
-  if (type === "PRODUCTS" || type === "GIFT") return null;
+  if (type === "PRODUCTS" || type === "GIFT" || type === "OFFERS") return null;
   if (!target) throw new BannerError("اختاري وجهة الزر.");
   const ok =
     type === "CATEGORY"

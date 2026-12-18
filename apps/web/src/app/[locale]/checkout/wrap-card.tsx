@@ -1,5 +1,7 @@
 "use client";
 
+import { dec } from "@ghusn/core";
+
 import { CARD_FROM_MAX, CARD_MESSAGE_MAX } from "@ghusn/core";
 import { Check } from "lucide-react";
 import Image from "next/image";
@@ -112,7 +114,25 @@ export function WrapCard({
                   </span>
                 </span>
                 <span className="shrink-0 text-sm font-bold tabular-nums">
-                  {o?.available ? <Price value={o.priceSdg} locale={locale} /> : quote ? "—" : "…"}
+                  {o?.available ? (
+                    dec(o.freeSdg).gt(0) ? (
+                      // تغليف مجاني فوق مبلغ (D-212)
+                      <span className="flex flex-col items-end leading-tight">
+                        <span className="text-danger">
+                          {dec(o.priceSdg).isZero() ? t("wrapFree") : <Price value={o.priceSdg} locale={locale} />}
+                        </span>
+                        <s className="text-xs font-normal text-muted-foreground">
+                          <Price value={dec(o.priceSdg).plus(o.freeSdg).toFixed(0)} locale={locale} />
+                        </s>
+                      </span>
+                    ) : (
+                      <Price value={o.priceSdg} locale={locale} />
+                    )
+                  ) : quote ? (
+                    "—"
+                  ) : (
+                    "…"
+                  )}
                 </span>
               </label>
             );

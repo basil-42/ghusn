@@ -20,7 +20,7 @@ const schema = z.object({
   ctaEn: z.string().trim().min(2).max(30),
   badgeAr: optional(30),
   badgeEn: optional(30),
-  linkType: z.enum(["PRODUCTS", "CATEGORY", "OCCASION", "PRODUCT", "GIFT"]),
+  linkType: z.enum(["PRODUCTS", "CATEGORY", "OCCASION", "PRODUCT", "GIFT", "OFFERS"]),
   linkTarget: optional(60),
   startsOn: optional(10),
   endsOn: optional(10),

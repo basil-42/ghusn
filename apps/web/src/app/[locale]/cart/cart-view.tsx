@@ -1,5 +1,6 @@
 "use client";
 
+import { dec } from "@ghusn/core";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
@@ -8,6 +9,10 @@ import { Price } from "@/components/store/price";
 import { useQuote } from "@/components/store/use-quote";
 import { Link } from "@/i18n/navigation";
 import { stageBox, stageImg } from "@/lib/product-stage";
+import { formatAmount } from "@/lib/format";
+
+const priceText = (v: string, locale: string) =>
+  locale === "ar" ? `${formatAmount(v, 0)} ج.س` : `SDG ${formatAmount(v, 0)}`;
 
 export function CartView() {
   const t = useTranslations("cart");
@@ -49,7 +54,18 @@ export function CartView() {
                 {l.name}
               </Link>
               {l.option ? <span className="text-sm text-muted-foreground">{l.option}</span> : null}
-              <Price value={l.unitPriceSdg} locale={locale} className="text-sm" />
+              <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <Price
+                  value={l.unitPriceSdg}
+                  locale={locale}
+                  className={l.listPriceSdg ? "font-semibold text-danger" : ""}
+                />
+                {l.listPriceSdg ? (
+                  <s className="text-xs text-muted-foreground">
+                    <Price value={l.listPriceSdg} locale={locale} />
+                  </s>
+                ) : null}
+              </span>
               {/* الجوال: إجمالي السطر هنا لا في عمود جانبي — يترك مكاناً لأزرار 44px */}
               {l.qty > 1 ? <Price value={l.lineTotalSdg} locale={locale} className="font-bold sm:hidden" /> : null}
               {!l.available ? <p className="text-sm font-semibold text-destructive">{t("unavailable")}</p> : null}
@@ -92,6 +108,30 @@ export function CartView() {
           <span>{t("total")}</span>
           <Price value={quote.totalSdg} locale={locale} />
         </p>
+        {dec(quote.savingsSdg).gt(0) ? (
+          <p className="flex justify-between text-sm font-semibold text-danger">
+            <span>{t("saved")}</span>
+            <Price value={quote.savingsSdg} locale={locale} />
+          </p>
+        ) : null}
+        {quote.freeWrap ? (
+          // التغليف المجاني فوق مبلغ (D-212): كم بقي، وشريط التقدم
+          <div className="flex flex-col gap-1.5 rounded-xl bg-muted p-3 text-sm">
+            <p>
+              {dec(quote.freeWrap.remainingSdg).gt(0)
+                ? t("freeWrapLeft", { amount: priceText(quote.freeWrap.remainingSdg, locale) })
+                : t("freeWrapDone")}
+            </p>
+            <span className="h-2 overflow-hidden rounded-full bg-line" aria-hidden>
+              <span
+                className="block h-full rounded-full bg-gold"
+                style={{
+                  width: `${Math.min(100, dec(quote.subtotalSdg).div(quote.freeWrap.minTotalSdg).mul(100).round().toNumber())}%`,
+                }}
+              />
+            </span>
+          </div>
+        ) : null}
         <p className="text-sm text-muted-foreground">{t("deliveryNote")}</p>
         {quote.allAvailable && !loading ? (
           <Link

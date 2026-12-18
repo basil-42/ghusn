@@ -177,7 +177,12 @@ export async function OrderDetail({
             {o.wrapName ? (
               <p className="flex justify-between gap-3 border-t border-border py-2">
                 <span className="font-semibold">تغليف «{o.wrapName}»</span>
-                <span className="tabular-nums">{sdg(o.wrapPriceSdg ?? "0")}</span>
+                <span className="tabular-nums">
+                  {sdg(o.wrapPriceSdg ?? "0")}
+                  {o.wrapFreeSdg ? (
+                    <span className="ms-1 text-xs text-muted-foreground">(مُعفى {sdg(o.wrapFreeSdg)} بالعرض)</span>
+                  ) : null}
+                </span>
               </p>
             ) : null}
             <p className="flex justify-between border-t border-border pt-3 text-lg font-bold">

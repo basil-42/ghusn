@@ -63,11 +63,18 @@ export interface DiscountReport {
   products: ProductDiscountRow[];
   largest: InvoiceDiscountRow[];
   notes: DiscountNote[];
+  /** خصم العروض (D-212) — منفصل عن الخصم اليدوي أعلاه، ولا يدخل في نسبه */
+  promo: {
+    discountSdg: string;
+    discountUsd: string;
+    units: string;
+    rows: { id: string; name: string; units: string; discountSdg: string }[];
+  };
 }
 
 export async function discountReport(range: { start: Date; end: Date }): Promise<DiscountReport> {
   const within = { gte: range.start, lt: range.end };
-  const [sales, lines] = await Promise.all([
+  const [sales, lines, promoLines] = await Promise.all([
     prisma.sale.findMany({
       where: { createdAt: within },
       orderBy: { createdAt: "desc" },
@@ -95,7 +102,37 @@ export async function discountReport(range: { start: Date; end: Date }): Promise
         invoiceDiscountSdg: true,
       },
     }),
+    prisma.saleLine.findMany({
+      where: { sale: { createdAt: within }, listPriceSdg: { not: null } },
+      select: {
+        qty: true,
+        unitPriceSdg: true,
+        listPriceSdg: true,
+        promotionId: true,
+        promotion: { select: { nameAr: true } },
+        sale: { select: { sdgPerUsd: true } },
+      },
+    }),
   ]);
+  // خصم العروض: (السعر قبل العرض − بعده) × الكمية، بسعر الجنيه يوم البيع
+  let promoSdg = dec(0);
+  let promoUsd = dec(0);
+  let promoUnits = dec(0);
+  const byPromo = new Map<string, { name: string; units: Decimal; discount: Decimal }>();
+  for (const l of promoLines) {
+    const d = dec(l.listPriceSdg?.toString() ?? "0")
+      .minus(l.unitPriceSdg.toString())
+      .mul(l.qty.toString())
+      .toDecimalPlaces(0);
+    promoSdg = promoSdg.plus(d);
+    promoUsd = promoUsd.plus(usdOf(d, l.sale.sdgPerUsd));
+    promoUnits = promoUnits.plus(l.qty.toString());
+    const key = l.promotionId ?? "—";
+    const row = byPromo.get(key) ?? { name: l.promotion?.nameAr ?? "عرض", units: dec(0), discount: dec(0) };
+    row.units = row.units.plus(l.qty.toString());
+    row.discount = row.discount.plus(d);
+    byPromo.set(key, row);
+  }
 
   let gross = dec(0);
   let lineDisc = dec(0);
@@ -188,6 +225,14 @@ export async function discountReport(range: { start: Date; end: Date }): Promise
     notes: discountNotes(
       staffRows.map((s) => ({ name: s.name, invoices: s.invoices, grossSdg: s.grossSdg, discountSdg: s.discountSdg })),
     ),
+    promo: {
+      discountSdg: promoSdg.toFixed(2),
+      discountUsd: promoUsd.toFixed(2),
+      units: promoUnits.toFixed(),
+      rows: [...byPromo.entries()]
+        .map(([id, r]) => ({ id, name: r.name, units: r.units.toFixed(), discountSdg: r.discount.toFixed(2) }))
+        .sort((a, b) => dec(b.discountSdg).comparedTo(a.discountSdg)),
+    },
   };
 }
 

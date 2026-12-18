@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { applyPromotion, promoMargin, promoUnitPrice, promotionCovers, promotionStatus } from "../src/promotion";
+import {
+  applyPromotion,
+  freeWrapDiscount,
+  freeWrapRemaining,
+  promoMargin,
+  promoUnitPrice,
+  promotionCovers,
+  promotionStatus,
+} from "../src/promotion";
 
 describe("promoUnitPrice", () => {
   it("rounds up with the price steps", () => {
@@ -64,5 +72,26 @@ describe("promotionStatus / promotionCovers", () => {
     expect(promotionCovers({ scope: "ALL", categoryIds: [], productIds: [] }, item)).toBe(true);
     expect(promotionCovers({ scope: "CATEGORY", categoryIds: ["c1"], productIds: [] }, item)).toBe(true);
     expect(promotionCovers({ scope: "PRODUCTS", categoryIds: ["c1"], productIds: ["p2"] }, item)).toBe(false);
+  });
+});
+
+describe("freeWrapDiscount (D-212)", () => {
+  const rule = { id: "w", minTotalSdg: 100_000, maxWrapSize: "MEDIUM" as const };
+  const lines = [
+    { size: "SMALL" as const, lineTotalSdg: 5_000 },
+    { size: "MEDIUM" as const, lineTotalSdg: 9_000 },
+    { size: "LARGE" as const, lineTotalSdg: 15_000 },
+  ];
+  it("waives regular-tier pieces up to the max size above the threshold", () => {
+    expect(freeWrapDiscount({ rule, tier: "REGULAR", subtotalSdg: 100_000, lines }).toFixed()).toBe("14000");
+  });
+  it("does nothing below the threshold, for premium, or without a rule", () => {
+    expect(freeWrapDiscount({ rule, tier: "REGULAR", subtotalSdg: 99_999, lines }).toFixed()).toBe("0");
+    expect(freeWrapDiscount({ rule, tier: "PREMIUM", subtotalSdg: 200_000, lines }).toFixed()).toBe("0");
+    expect(freeWrapDiscount({ rule: null, tier: "REGULAR", subtotalSdg: 200_000, lines }).toFixed()).toBe("0");
+  });
+  it("tells how much is left", () => {
+    expect(freeWrapRemaining(rule, 84_000).toFixed()).toBe("16000");
+    expect(freeWrapRemaining(rule, 120_000).toFixed()).toBe("0");
   });
 });

@@ -167,6 +167,34 @@ export default async function DiscountsReportPage({ searchParams }: { searchPara
             />
           </div>
           <ReportNotes notes={d.notes.map(discountNote)} empty="لا خصومات في هذه الفترة." />
+          {/* خصم العروض منفصل عن الخصم اليدوي (D-212) — الأرقام أعلاه للخصم اليدوي فقط */}
+          {d.promo.rows.length ? (
+            <Section title="خصم العروض (منفصل عن الخصم اليدوي)" empty={false}>
+              <p className="px-4 pb-2 text-sm text-muted-foreground">
+                {sdg(d.promo.discountSdg)} · ≈ {formatAmount(d.promo.discountUsd, 0)} $ على{" "}
+                {formatAmount(d.promo.units, 0)} قطعة — فرق السعر قبل العرض وبعده في المحل.
+              </p>
+              <Table
+                head={["العرض", "القطع", "خصم العرض"]}
+                rows={d.promo.rows.map((r) => [
+                  r.id === "—" ? (
+                    <b key="n">{r.name}</b>
+                  ) : (
+                    <Link
+                      key="n"
+                      href={`/admin/promotions/${r.id}/report`}
+                      className="font-semibold underline-offset-2 hover:underline"
+                    >
+                      {r.name}
+                    </Link>
+                  ),
+                  formatAmount(r.units, 0),
+                  formatAmount(r.discountSdg, 0),
+                ])}
+                minWidth={360}
+              />
+            </Section>
+          ) : null}
           <Section title="حسب الموظفة" empty={d.staff.length === 0}>
             <Table
               head={["الموظفة", "الفواتير", "بخصم", "بموافقة", "قبل الخصم", "الخصم", "النسبة"]}

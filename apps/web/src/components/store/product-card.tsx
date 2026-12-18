@@ -31,6 +31,12 @@ export async function ProductCard({ product }: { product: StoreProductCard }) {
             <Image src="/brand/mark-sage.svg" alt="" width={44} height={44} className="opacity-40" />
           </div>
         )}
+        {product.promoPercent ? (
+          // شارة العرض (D-212)
+          <span className="absolute top-2 start-2 rounded-md bg-danger px-2 py-0.5 text-xs font-bold text-white tabular-nums">
+            {t("offerBadge", { percent: product.promoPercent })}
+          </span>
+        ) : null}
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3">
         <span className="text-xs text-muted-foreground">{product.category}</span>
@@ -61,11 +67,19 @@ export async function ProductCard({ product }: { product: StoreProductCard }) {
           {/* السعر سطر واحد دائماً (D-157): «من» فوقه، والعملة أصغر، والخط يصغر مع عرض البطاقة على الشاشات
               الضيقة (360px) — فلا تنزل «ج.س» لسطر ثانٍ ولا يصل السعر لزر «+» حتى بسبعة أرقام */}
           <span className="flex min-w-0 flex-col pb-0.5 leading-tight">
-            {product.hasOptions ? <span className="text-xs text-muted-foreground">{t("from")}</span> : null}
+            {product.listPriceSdg ? (
+              // السعر قبل العرض مشطوباً (D-212) — مكان «من»
+              <s className="text-xs text-muted-foreground tabular-nums">
+                {product.hasOptions ? `${t("from")} ` : ""}
+                <Price value={product.listPriceSdg} locale={locale} />
+              </s>
+            ) : product.hasOptions ? (
+              <span className="text-xs text-muted-foreground">{t("from")}</span>
+            ) : null}
             <Price
               value={product.priceSdg}
               locale={locale}
-              className={`whitespace-nowrap font-bold ${
+              className={`whitespace-nowrap font-bold ${product.listPriceSdg ? "text-danger" : ""} ${
                 product.priceSdg.split(".")[0]!.length > 6 ? "text-[min(15px,9cqi)]" : "text-[min(15px,10.3cqi)]"
               }`}
               unitClassName="text-[0.78em] font-semibold"

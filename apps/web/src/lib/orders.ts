@@ -26,6 +26,10 @@ import {
   type OrderStatus,
   type WrapQuote,
   type WrappableSize,
+  freeWrapDiscount,
+  freeWrapRemaining,
+  type FreeWrapRule,
+  type FreeWrapSize,
 } from "@ghusn/core";
 import { Prisma, prisma, type DeliveryCity, type Fulfillment, type WrapTier } from "@ghusn/db";
 import { storeVariantLabel, variantOptionInclude } from "./option-labels";
@@ -36,6 +40,7 @@ import { currentSellingRate } from "./pricing";
 import { PrivateImageError, savePrivateImage } from "./private-images";
 import { activeCardDesign, activeWrapTiers } from "./wrapping";
 import { bankakAccount, posWallets } from "./settings";
+import { activeFreeWrap, onlinePromoPrices } from "./promotions";
 
 /**
  * طلبات المتجر (D-88، customer-journey). السعر بالجنيه يُثبَّت عند الإنشاء؛ المخزون محجوز حتى
@@ -151,6 +156,9 @@ export interface CartQuoteLine {
   qty: number;
   unitPriceSdg: string;
   lineTotalSdg: string;
+  /** عرض جارٍ (D-212): سعر الوحدة قبله ونسبته — null بلا عرض */
+  listPriceSdg: string | null;
+  promoPercent: string | null;
   /** المتاح يكفي الكمية المطلوبة (لا تُكشف الكمية نفسها). */
   available: boolean;
 }
@@ -165,6 +173,8 @@ export interface CartWrapOption {
   parts: { name: string; qty: number; priceSdg: string }[];
   /** قطع لا تُغلّف (مثل الورود). */
   skipped: string[];
+  /** التغليف المجاني (D-212): المبلغ المُعفى من priceSdg (priceSdg بعده) */
+  freeSdg: string;
 }
 
 /** عرض السلة من أسعار وتوفر الخادم الآن. الأصناف غير المعروضة تُسقط. */
@@ -174,13 +184,53 @@ export interface CartQuote {
   /** مستويات التغليف المفعّلة بأسعارها لهذه السلة. */
   wrapOptions: CartWrapOption[];
   /** التغليف المختار إن كان متاحاً. */
-  wrap: { tier: WrapTier; name: string; priceSdg: string } | null;
+  wrap: { tier: WrapTier; name: string; priceSdg: string; freeSdg: string } | null;
   totalSdg: string;
   allAvailable: boolean;
+  /** ما وفّره العميل بالعروض والتغليف المجاني (D-212) */
+  savingsSdg: string;
+  /** عرض التغليف المجاني الجاري: الحد وكم بقي للوصول إليه */
+  freeWrap: { name: string; minTotalSdg: string; remainingSdg: string; maxWrapSize: FreeWrapSize } | null;
 }
 
-/** الحقول اللازمة من المنتج لحجم التغليف. */
-const wrapSizeSelect = { wrapSize: true, category: { select: { defaultWrapSize: true } } } as const;
+/** الحقول اللازمة من المنتج لحجم التغليف (والقسم للعروض). */
+const wrapSizeSelect = { wrapSize: true, categoryId: true, category: { select: { defaultWrapSize: true } } } as const;
+
+/** عروض المتجر لأصناف السلة أو الطلب (D-212) — السعر من الخادم دائماً. */
+function orderPromos(
+  variants: readonly {
+    id: string;
+    productId: string;
+    priceSdg: Prisma.Decimal | null;
+    product: { categoryId: string };
+    stockLevel?: { avgCostUsd: Prisma.Decimal } | null;
+  }[],
+) {
+  return onlinePromoPrices(
+    variants.map((v) => ({
+      variantId: v.id,
+      productId: v.productId,
+      categoryId: v.product.categoryId,
+      priceSdg: v.priceSdg ? dec(v.priceSdg.toString()).toFixed(0) : null,
+      avgCostUsd: v.stockLevel?.avgCostUsd.toString() ?? "0",
+    })),
+  );
+}
+
+/** الإعفاء من التغليف (D-212) لمستوى وسعر محسوب. */
+function wrapFree(
+  rule: FreeWrapRule | null,
+  tier: WrapTier,
+  subtotal: Decimal,
+  quote: Extract<WrapQuote, { available: true }>,
+): Decimal {
+  return freeWrapDiscount({
+    rule,
+    tier,
+    subtotalSdg: subtotal,
+    lines: quote.lines.map((l) => ({ size: l.size, lineTotalSdg: l.lineTotalSdg })),
+  });
+}
 
 export async function quoteCart(
   locale: string,
@@ -189,7 +239,16 @@ export async function quoteCart(
 ): Promise<CartQuote> {
   const clean = items.filter((i) => Number.isInteger(i.qty) && i.qty >= 1).slice(0, MAX_ORDER_LINES);
   if (clean.length === 0) {
-    return { lines: [], subtotalSdg: "0", wrapOptions: [], wrap: null, totalSdg: "0", allAvailable: false };
+    return {
+      lines: [],
+      subtotalSdg: "0",
+      wrapOptions: [],
+      wrap: null,
+      totalSdg: "0",
+      allAvailable: false,
+      savingsSdg: "0",
+      freeWrap: null,
+    };
   }
   const ids = clean.map((i) => i.variantId);
   const [variants, reserved] = await Promise.all([
@@ -197,7 +256,7 @@ export async function quoteCart(
       where: { ...webVisible, id: { in: ids } },
       include: {
         ...variantOptionInclude,
-        stockLevel: { select: { qty: true } },
+        stockLevel: { select: { qty: true, avgCostUsd: true } },
         product: {
           select: {
             id: true,
@@ -212,12 +271,14 @@ export async function quoteCart(
     reservedByVariant(prisma, ids),
   ]);
   const byId = new Map(variants.map((v) => [v.id, v]));
+  const [promos, freeRule] = await Promise.all([orderPromos(variants), activeFreeWrap()]);
   const lines: CartQuoteLine[] = [];
   for (const i of clean) {
     const v = byId.get(i.variantId);
     if (!v) continue;
     const qty = Math.min(i.qty, MAX_LINE_QTY);
-    const unit = dec(v.priceSdg?.toString() ?? "0");
+    const promo = promos.get(v.id);
+    const unit = promo?.unitPriceSdg ?? dec(v.priceSdg?.toString() ?? "0");
     const avail = dec(v.stockLevel?.qty.toString() ?? "0").minus(reserved.get(v.id) ?? 0);
     lines.push({
       variantId: v.id,
@@ -229,6 +290,8 @@ export async function quoteCart(
       qty,
       unitPriceSdg: unit.toFixed(0),
       lineTotalSdg: unit.mul(qty).toFixed(0),
+      listPriceSdg: promo ? promo.listPriceSdg.toFixed(0) : null,
+      promoPercent: promo ? promo.percent.toFixed() : null,
       available: avail.gte(qty),
     });
   }
@@ -240,11 +303,13 @@ export async function quoteCart(
   });
   const wrapOptions: CartWrapOption[] = (await activeWrapTiers()).map((t) => {
     const q = quoteWrap(wrapLines, t.prices);
+    const free = q.available ? wrapFree(freeRule, t.tier, subtotal, q) : dec(0);
     return {
       tier: t.tier,
       name: locale === "en" ? t.nameEn : t.nameAr,
       available: q.available,
-      priceSdg: q.available ? q.totalSdg.toFixed(0) : "0",
+      priceSdg: q.available ? q.totalSdg.minus(free).toFixed(0) : "0",
+      freeSdg: free.toFixed(0),
       parts: q.available
         ? q.lines.map((l) => ({
             name: nameOf.get(l.key) ?? "",
@@ -256,13 +321,26 @@ export async function quoteCart(
     };
   });
   const chosen = wrapOptions.find((o) => o.tier === wrapTier && o.available);
+  const promoSaved = lines.reduce(
+    (a, l) => (l.listPriceSdg ? a.plus(dec(l.listPriceSdg).minus(l.unitPriceSdg).mul(l.qty)) : a),
+    dec(0),
+  );
   return {
     lines,
     subtotalSdg: subtotal.toFixed(0),
     wrapOptions,
-    wrap: chosen ? { tier: chosen.tier, name: chosen.name, priceSdg: chosen.priceSdg } : null,
+    wrap: chosen ? { tier: chosen.tier, name: chosen.name, priceSdg: chosen.priceSdg, freeSdg: chosen.freeSdg } : null,
     totalSdg: subtotal.plus(chosen?.priceSdg ?? 0).toFixed(0),
     allAvailable: lines.length > 0 && lines.every((l) => l.available),
+    savingsSdg: promoSaved.plus(chosen?.freeSdg ?? 0).toFixed(0),
+    freeWrap: freeRule
+      ? {
+          name: locale === "en" && freeRule.nameEn ? freeRule.nameEn : freeRule.name,
+          minTotalSdg: dec(freeRule.minTotalSdg).toFixed(0),
+          remainingSdg: freeWrapRemaining(freeRule, subtotal).toFixed(0),
+          maxWrapSize: freeRule.maxWrapSize,
+        }
+      : null,
   };
 }
 
@@ -341,11 +419,14 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
   const ids = input.items.map((i) => i.variantId);
   const variants = await prisma.productVariant.findMany({
     where: { ...webVisible, id: { in: ids } },
-    include: { product: { select: { nameAr: true, ...wrapSizeSelect } } },
+    include: { product: { select: { nameAr: true, ...wrapSizeSelect } }, stockLevel: { select: { avgCostUsd: true } } },
   });
   const byId = new Map(variants.map((v) => [v.id, v]));
   const missing = input.items.filter((i) => !byId.has(i.variantId));
   if (missing.length) throw new OrderError("UNAVAILABLE");
+  // العروض والتغليف المجاني الآن (D-212): السعر يُثبَّت في الطلب — طلب بنكك يبقى بسعره حتى لو انتهى العرض
+  const [promos, freeRule] = await Promise.all([orderPromos(variants), activeFreeWrap()]);
+  const unitOf = (id: string) => promos.get(id)?.unitPriceSdg.toFixed(0) ?? byId.get(id)?.priceSdg?.toString() ?? "0";
 
   const cardMessage = input.cardMessage?.trim() || null;
   if (cardMessage && cardMessage.length > CARD_MESSAGE_MAX) throw new OrderError("CARD_TOO_LONG");
@@ -356,7 +437,8 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
   if (cardMessage && input.cardDesignId && !cardDesign) throw new OrderError("CARD_DESIGN_UNAVAILABLE");
 
   // التغليف يُحسب هنا من أحجام القطع وأسعار الآن — لا يُوثق بسعر المتصفح
-  let wrap: { id: string; nameAr: string; quote: Extract<WrapQuote, { available: true }> } | null = null;
+  let wrap: { id: string; nameAr: string; tier: WrapTier; quote: Extract<WrapQuote, { available: true }> } | null =
+    null;
   if (input.wrapTier) {
     const tier = (await activeWrapTiers()).find((t) => t.tier === input.wrapTier);
     const quote = tier
@@ -369,19 +451,21 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
         )
       : null;
     if (!tier || !quote?.available) throw new OrderError("WRAP_UNAVAILABLE");
-    wrap = { id: tier.id, nameAr: tier.nameAr, quote };
+    wrap = { id: tier.id, nameAr: tier.nameAr, tier: tier.tier, quote };
   }
   const wrapByKey = new Map(wrap?.quote.lines.map((l) => [l.key, l]) ?? []);
 
+  const itemsSubtotal = input.items.reduce((a, i) => a.plus(dec(unitOf(i.variantId)).mul(i.qty)), dec(0));
+  const wrapFreeSdg = wrap ? wrapFree(freeRule, wrap.tier, itemsSubtotal, wrap.quote) : dec(0);
   let totals;
   try {
     totals = orderTotals(
       input.items.map((i) => ({
         key: i.variantId,
         qty: i.qty,
-        unitPriceSdg: byId.get(i.variantId)?.priceSdg?.toString() ?? "0",
+        unitPriceSdg: unitOf(i.variantId),
       })),
-      wrap?.quote.totalSdg ?? 0,
+      wrap ? wrap.quote.totalSdg.minus(wrapFreeSdg) : 0,
     );
   } catch (e) {
     if (e instanceof CoreError) throw new OrderError("INVALID_QTY");
@@ -457,6 +541,8 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
           wrapStyleId: wrap?.id ?? null,
           wrapName: wrap?.nameAr ?? null,
           wrapPriceSdg: wrap ? totals.wrapPriceSdg.toFixed(2) : null,
+          wrapFreeSdg: wrapFreeSdg.gt(0) ? wrapFreeSdg.toFixed(2) : null,
+          wrapPromotionId: wrapFreeSdg.gt(0) ? (freeRule?.id ?? null) : null,
           cardMessage,
           cardDesignId: cardDesign?.id ?? null,
           cardFrom,
@@ -473,6 +559,13 @@ export async function createWebOrder(input: CreateOrderInput): Promise<HoldResul
                 sortOrder: i,
                 wrapSize: wrapByKey.get(l.key)?.size ?? null,
                 wrapUnitPriceSdg: wrapByKey.get(l.key)?.unitPriceSdg.toFixed(2) ?? null,
+                ...(promos.get(l.key)
+                  ? {
+                      promotionId: promos.get(l.key)?.id,
+                      promoPercent: promos.get(l.key)?.percent.toFixed(2),
+                      listPriceSdg: promos.get(l.key)?.listPriceSdg.toFixed(2),
+                    }
+                  : {}),
               };
             }),
           },
@@ -1223,6 +1316,7 @@ export async function getOrderForStaff(id: string) {
     paymentDueAt: o.paymentDueAt,
     wrapName: o.wrapName,
     wrapPriceSdg: o.wrapPriceSdg?.toString() ?? null,
+    wrapFreeSdg: o.wrapFreeSdg?.toString() ?? null,
     subtotalSdg: o.subtotalSdg.toString(),
     cardMessage: o.cardMessage,
     cardFrom: o.cardFrom,

@@ -1,4 +1,4 @@
-import { Tag } from "lucide-react";
+import { Gift, Tag } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@/components/admin/empty-state";
@@ -47,7 +47,7 @@ export default async function PromotionsPage() {
                     : "bg-muted text-muted-foreground"
                 }`}
               >
-                {p.percent}%
+                {p.kind === "FREE_WRAP" ? <Gift aria-hidden className="size-6" /> : `${p.percent}%`}
               </span>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <p className="font-semibold">
@@ -67,7 +67,12 @@ export default async function PromotionsPage() {
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-between">
-                <span className="text-sm text-muted-foreground tabular-nums">{p.unitsSold} قطعة بالعرض</span>
+                <Link
+                  href={`/admin/promotions/${p.id}/report`}
+                  className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline tabular-nums"
+                >
+                  {p.used} بالعرض · التقرير
+                </Link>
                 <PromotionRowActions id={p.id} name={p.nameAr} status={p.status} />
               </div>
             </li>

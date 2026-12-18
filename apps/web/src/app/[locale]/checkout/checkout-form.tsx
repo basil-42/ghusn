@@ -4,7 +4,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { Check, ChevronDown, Info, Plus } from "lucide-react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
-import { composePhone, isPhoneCountry } from "@ghusn/core";
+import { composePhone, dec, isPhoneCountry } from "@ghusn/core";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useCart, useHydrated } from "@/components/store/cart-store";
 import { track } from "@/components/store/analytics";
@@ -501,7 +501,19 @@ function SummaryBody({ quote, fulfillment }: { quote: Quote | null; fulfillment:
               {t("wrapLine")}: {quote.wrap.name}
             </dt>
             <dd>
-              <Price value={quote.wrap.priceSdg} locale={locale} />
+              {dec(quote.wrap.priceSdg).isZero() ? (
+                <span className="font-semibold text-danger">{t("wrapFree")}</span>
+              ) : (
+                <Price value={quote.wrap.priceSdg} locale={locale} />
+              )}
+            </dd>
+          </div>
+        ) : null}
+        {dec(quote.savingsSdg).gt(0) ? (
+          <div className="flex justify-between gap-3 font-semibold text-danger">
+            <dt>{t("savedLine")}</dt>
+            <dd>
+              <Price value={quote.savingsSdg} locale={locale} />
             </dd>
           </div>
         ) : null}

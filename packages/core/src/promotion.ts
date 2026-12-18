@@ -102,3 +102,35 @@ export function applyPromotion(input: {
   if (margin !== null && margin.lt(0)) return null;
   return { id: best.id, percent: dec(best.percent), unitPriceSdg: price, listPriceSdg: list };
 }
+
+const WRAP_RANK = { SMALL: 1, MEDIUM: 2, LARGE: 3 } as const;
+export type FreeWrapSize = keyof typeof WRAP_RANK;
+
+export interface FreeWrapRule {
+  id: string;
+  minTotalSdg: DecimalInput;
+  maxWrapSize: FreeWrapSize;
+}
+
+/**
+ * التغليف المجاني فوق مبلغ (D-212): للمستوى «عادي» فقط، والقطع بحجم الحد أو أصغر مجانية — الأكبر
+ * والمستوى «فاخر» بسعرهما. المبلغ = مجموع الأصناف بعد العروض. يُرجع المبلغ المُعفى (0 = لا إعفاء).
+ */
+export function freeWrapDiscount(input: {
+  rule: FreeWrapRule | null;
+  tier: "REGULAR" | "PREMIUM";
+  subtotalSdg: DecimalInput;
+  lines: readonly { size: FreeWrapSize; lineTotalSdg: DecimalInput }[];
+}): Decimal {
+  const { rule } = input;
+  if (!rule || input.tier !== "REGULAR" || dec(input.subtotalSdg).lt(rule.minTotalSdg)) return dec(0);
+  return input.lines
+    .filter((l) => WRAP_RANK[l.size] <= WRAP_RANK[rule.maxWrapSize])
+    .reduce((a, l) => a.plus(l.lineTotalSdg), dec(0));
+}
+
+/** كم يُضاف للسلة حتى يصبح التغليف مجانياً (0 = تحقق). */
+export function freeWrapRemaining(rule: Pick<FreeWrapRule, "minTotalSdg">, subtotalSdg: DecimalInput): Decimal {
+  const left = dec(rule.minTotalSdg).minus(subtotalSdg);
+  return left.gt(0) ? left : dec(0);
+}
