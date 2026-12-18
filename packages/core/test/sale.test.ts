@@ -182,3 +182,26 @@ describe("maxDiscountPercentAboveCost (D-150)", () => {
     expect(maxDiscountPercentAboveCost({ grossSdg: "10000", qty: "1", avgCostUsd: "0", sdgPerUsd: "1000" })).toBeNull();
   });
 });
+describe("computeSale with promotion lines (D-212)", () => {
+  it("allocates the invoice discount to non-promo lines only", () => {
+    const t = computeSale(
+      [
+        { key: "promo", qty: 1, unitPriceSdg: 69_000, lineDiscountSdg: 0, promo: true },
+        { key: "plain", qty: 1, unitPriceSdg: 25_000, lineDiscountSdg: 0 },
+      ],
+      2_000,
+    );
+    expect(t.lines.find((l) => l.key === "promo")?.invoiceDiscountSdg.toFixed()).toBe("0");
+    expect(t.lines.find((l) => l.key === "plain")?.netSdg.toFixed()).toBe("23000");
+    expect(t.eligibleSubtotalSdg.toFixed()).toBe("25000");
+    expect(t.totalSdg.toFixed()).toBe("92000");
+  });
+  it("rejects a manual discount on a promo line, and an invoice discount above the eligible lines", () => {
+    expect(() =>
+      computeSale([{ key: "p", qty: 1, unitPriceSdg: 10_000, lineDiscountSdg: 500, promo: true }]),
+    ).toThrow();
+    expect(() =>
+      computeSale([{ key: "p", qty: 1, unitPriceSdg: 10_000, lineDiscountSdg: 0, promo: true }], 1),
+    ).toThrow();
+  });
+});

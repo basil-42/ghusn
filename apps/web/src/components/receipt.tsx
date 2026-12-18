@@ -13,13 +13,31 @@ export interface ReceiptData {
   totalSdg: string;
   cashTenderedSdg: string | null;
   changeSdg: string;
-  lines: { id: string; label: string; qty: string; unitPriceSdg: string; lineDiscountSdg: string; amountSdg: string }[];
+  lines: {
+    id: string;
+    label: string;
+    qty: string;
+    unitPriceSdg: string;
+    lineDiscountSdg: string;
+    amountSdg: string;
+    /** عرض مطبَّق (D-212) */
+    promo?: { name: string; percent: string; listPriceSdg: string } | null;
+  }[];
   payments: { method: "CASH" | "BANKAK" | "CREDIT"; amountSdg: string; reference: string | null }[];
   /** استبدال: فائض رصيد المرتجع رُدّ للعميل نقداً. */
   creditCashBackSdg?: string;
 }
 
 const n = (v: string) => formatAmount(v, 0);
+
+/** ما وفّره العميل: فرق العروض + الخصم (D-212). */
+export function receiptSavings(data: Pick<ReceiptData, "lines" | "discountSdg">): string {
+  const promo = data.lines.reduce(
+    (a, l) => (l.promo ? a.plus(dec(l.promo.listPriceSdg).minus(l.unitPriceSdg).mul(l.qty).toDecimalPlaces(0)) : a),
+    dec(0),
+  );
+  return promo.plus(data.discountSdg).toFixed(0);
+}
 
 /**
  * إيصال حراري 80 مم (عرض طباعة 72 مم). النصوص من «الضبط» (D-80). الشعار الأفقي بعرض 45 مم
@@ -87,8 +105,14 @@ export function Receipt({ data, settings }: { data: ReceiptData; settings: Recei
                 {l.label}
                 <div className="text-[9pt]">
                   {plainNumber(l.qty)} × {n(l.unitPriceSdg)}
+                  {l.promo ? <s className="ms-1.5">{n(l.promo.listPriceSdg)}</s> : null}
                   {dec(l.lineDiscountSdg).gt(0) ? ` − ${n(l.lineDiscountSdg)}` : ""}
                 </div>
+                {l.promo ? (
+                  <div className="text-[9pt]">
+                    عرض «{l.promo.name}» {l.promo.percent}%
+                  </div>
+                ) : null}
               </td>
               <td className="py-0.5 text-end">{n(l.amountSdg)}</td>
             </tr>
@@ -113,6 +137,12 @@ export function Receipt({ data, settings }: { data: ReceiptData; settings: Recei
           <dt>الإجمالي</dt>
           <dd>{n(data.totalSdg)} ج.س</dd>
         </div>
+        {data.lines.some((l) => l.promo) ? (
+          <div className="flex justify-between font-bold">
+            <dt>وفّرت</dt>
+            <dd>{n(receiptSavings(data))} ج.س</dd>
+          </div>
+        ) : null}
         {data.payments.map((p) => (
           <div key={p.method} className="flex justify-between">
             <dt>

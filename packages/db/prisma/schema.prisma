@@ -39,29 +39,29 @@ model StaffRole {
 }
 
 model User {
-  id                  String    @id @default(cuid())
+  id                  String     @id @default(cuid())
   name                String
   // Better Auth يشترط بريداً؛ لمن ليس لديها بريد يُولَّد بريد داخلي من رقم الهاتف
-  email               String    @unique
-  emailVerified       Boolean   @default(false)
+  email               String     @unique
+  emailVerified       Boolean    @default(false)
   image               String?
   // رقم الهاتف بصيغة دولية موحدة E.164 (مثل +249912345678) — هو اسم الدخول
-  phoneNumber         String?   @unique
-  phoneNumberVerified Boolean   @default(false)
-  role                Role      @default(STAFF)
+  phoneNumber         String?    @unique
+  phoneNumberVerified Boolean    @default(false)
+  role                Role       @default(STAFF)
   // دور مخصّص يُنشئه المالك (D-194) — لغير المالك؛ صلاحياته من الدور لا من «role»
   staffRoleId         String?
   staffRole           StaffRole? @relation(fields: [staffRoleId], references: [id], onDelete: Restrict)
   // إيقاف الحساب (بدل الحذف) — من إضافة admin
-  banned              Boolean   @default(false)
+  banned              Boolean    @default(false)
   banReason           String?
   banExpires          DateTime?
   // التحقق بخطوتين (D-198) — يُفعَّل بعد تأكيد أول رمز
-  twoFactorEnabled    Boolean   @default(false)
+  twoFactorEnabled    Boolean    @default(false)
   // كلمة سر عيّنها المالك ← تغييرها إجباري عند أول دخول (D-200)
-  mustChangePassword  Boolean   @default(false)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  mustChangePassword  Boolean    @default(false)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 
   sessions           Session[]
   accounts           Account[]
@@ -109,6 +109,8 @@ model User {
   orderMessagesSent  OrderMessageLog[]
   auditEvents        AuditEvent[]            @relation("auditActor")
   customerNotes      CustomerNote[]          @relation("customerNoteBy")
+  promotionsCreated  Promotion[]             @relation("promotionCreatedBy")
+  promotionsStopped  Promotion[]             @relation("promotionStoppedBy")
 }
 
 /// التحقق بخطوتين (D-198، إضافة twoFactor في Better Auth): السر ورموز الاسترداد مشفّرة بـ BETTER_AUTH_SECRET
@@ -1031,10 +1033,16 @@ model SaleLine {
   unitCostUsd        Decimal          @db.Decimal(18, 6)
   costUsd            Decimal          @db.Decimal(18, 2)
   sortOrder          Int              @default(0)
+  // العرض المطبَّق وقت البيع (D-212): unitPriceSdg = سعر العرض، والسعر قبله هنا — خصم العرض منفصل عن اليدوي
+  promotion          Promotion?       @relation(fields: [promotionId], references: [id])
+  promotionId        String?
+  promoPercent       Decimal?         @db.Decimal(5, 2)
+  listPriceSdg       Decimal?         @db.Decimal(18, 2)
   returnLines        SaleReturnLine[]
 
   @@index([saleId])
   @@index([variantId])
+  @@index([promotionId])
 }
 
 enum PaymentMethod {
@@ -1754,4 +1762,51 @@ model AuditEvent {
   @@index([createdAt])
   @@index([actorId, createdAt])
   @@index([type, createdAt])
+}
+
+// ---------- العروض والتخفيضات (D-212) ----------
+enum PromotionKind {
+  PERCENT // تخفيض بنسبة على النطاق
+  FREE_WRAP // تغليف مجاني فوق مبلغ (المتجر — الدفعة التالية)
+}
+
+enum PromotionScope {
+  ALL
+  CATEGORY
+  PRODUCTS
+}
+
+model Promotion {
+  id          String         @id @default(cuid())
+  /// الاسم كما يراه العميل
+  nameAr      String
+  nameEn      String?
+  kind        PromotionKind  @default(PERCENT)
+  /// النسبة 0.01–90 (PERCENT)
+  percent     Decimal?       @db.Decimal(5, 2)
+  scope       PromotionScope @default(CATEGORY)
+  categoryIds String[]
+  productIds  String[]
+  /// FREE_WRAP: أقل مبلغ للفاتورة بعد العروض، وأكبر حجم تغليف مجاني
+  minTotalSdg Decimal?       @db.Decimal(18, 2)
+  maxWrapSize WrapSize?
+  inStore     Boolean        @default(true)
+  online      Boolean        @default(true)
+  /// مناسبة تجمع عدة عروض (عيد الأم 2027) — للبانر والصفحة الخاصة
+  occasion    String?
+  /// بداية يوم «من» وبداية اليوم التالي لـ«إلى» بتوقيت المحل
+  startsAt    DateTime
+  endsAt      DateTime
+  /// «إيقاف الآن»
+  stoppedAt   DateTime?
+  stoppedBy   User?          @relation("promotionStoppedBy", fields: [stoppedById], references: [id])
+  stoppedById String?
+  createdBy   User           @relation("promotionCreatedBy", fields: [createdById], references: [id])
+  createdById String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  deletedAt   DateTime?
+  saleLines   SaleLine[]
+
+  @@index([startsAt, endsAt])
 }

@@ -12,6 +12,8 @@ export interface CartLineInput<K extends string = string> {
   unitPriceSdg: DecimalInput;
   /** خصم على السطر كله بالجنيه. */
   lineDiscountSdg: DecimalInput;
+  /** صنف عليه عرض (D-212): لا خصم يدوي عليه، ولا نصيب له من خصم الفاتورة. */
+  promo?: boolean;
 }
 
 export interface SaleLine<K extends string = string> {
@@ -30,6 +32,8 @@ export interface SaleTotals<K extends string = string> {
   invoiceDiscountSdg: Decimal;
   discountSdg: Decimal;
   totalSdg: Decimal;
+  /** مجموع الأسطر بلا عرض قبل الخصم — أساس نسبة الخصم اليدوي (D-212). */
+  eligibleSubtotalSdg: Decimal;
 }
 
 const wholeSdg = (value: DecimalInput, what: string): Decimal => {
@@ -86,15 +90,17 @@ export function computeSale<K extends string>(
     const lineDiscountSdg = wholeSdg(l.lineDiscountSdg, "Line discount");
     if (lineDiscountSdg.gt(grossSdg))
       throw new CoreError("INVALID_AMOUNT", `Line ${l.key}: discount exceeds line total`);
-    return { key: l.key, grossSdg, lineDiscountSdg, afterLine: grossSdg.minus(lineDiscountSdg) };
+    if (l.promo && lineDiscountSdg.gt(0))
+      throw new CoreError("PROMO_DISCOUNT", `Line ${l.key}: no manual discount on a promotion line`);
+    const promo = !!l.promo;
+    return { key: l.key, grossSdg, lineDiscountSdg, promo, afterLine: grossSdg.minus(lineDiscountSdg) };
   });
-  const afterLines = sum(base.map((b) => b.afterLine));
+  // خصم الفاتورة يُوزَّع على الأسطر بلا عرض فقط
+  const eligible = base.map((b) => (b.promo ? dec(0) : b.afterLine));
+  const afterLines = sum(eligible);
   const invoiceDiscount = wholeSdg(invoiceDiscountSdg, "Invoice discount");
   if (invoiceDiscount.gt(afterLines)) throw new CoreError("INVALID_AMOUNT", "Invoice discount exceeds the total");
-  const shares = allocateWhole(
-    invoiceDiscount,
-    base.map((b) => b.afterLine),
-  );
+  const shares = invoiceDiscount.isZero() ? eligible.map(() => dec(0)) : allocateWhole(invoiceDiscount, eligible);
 
   const out = base.map((b, i) => {
     const share = shares[i] ?? dec(0);
@@ -115,6 +121,7 @@ export function computeSale<K extends string>(
     invoiceDiscountSdg: invoiceDiscount,
     discountSdg: lineDiscountSdg.plus(invoiceDiscount),
     totalSdg: subtotalSdg.minus(lineDiscountSdg).minus(invoiceDiscount),
+    eligibleSubtotalSdg: sum(base.filter((b) => !b.promo).map((b) => b.grossSdg)),
   };
 }
 
