@@ -71,7 +71,7 @@ export default async function PromotionsPage() {
                   href={`/admin/promotions/${p.id}/report`}
                   className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline tabular-nums"
                 >
-                  {p.used} بالعرض · التقرير
+                  {p.used} بالعرض · {p.kind === "FREE_WRAP" ? "التقرير" : "الأصناف والتقرير"}
                 </Link>
                 <PromotionRowActions id={p.id} name={p.nameAr} status={p.status} />
               </div>

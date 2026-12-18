@@ -333,6 +333,8 @@ export interface PreviewRow {
 export async function previewPromotion(
   target: { scope: "ALL" | "CATEGORY" | "PRODUCTS"; categoryIds: string[]; productIds: string[]; percent: number },
   sdgPerUsd: string | null,
+  /** أقصى عدد أسطر يُرجع (النموذج 60؛ صفحة التقرير أكثر) */
+  limit = 60,
 ) {
   if (!(target.percent >= PROMO_MIN_PERCENT && target.percent <= PROMO_MAX_PERCENT)) return null;
   const variants = await prisma.productVariant.findMany({
@@ -372,7 +374,7 @@ export async function previewPromotion(
     ok: rows.filter((r) => r.state === "ok").length,
     low: rows.filter((r) => r.state === "low").length,
     excluded: rows.filter((r) => r.state === "excluded").length,
-    rows: rows.sort((a, b) => order[a.state] - order[b.state]).slice(0, 60),
+    rows: rows.sort((a, b) => order[a.state] - order[b.state]).slice(0, limit),
   };
 }
 
@@ -475,6 +477,9 @@ export async function promotionReport(id: string, now: Date = new Date()) {
     });
     return {
       ...base,
+      covered: null,
+      scopeText: "الفاتورة كلها",
+      channels: "المتجر",
       wrap: { orders: orders._count, waivedSdg: orders._sum.wrapFreeSdg?.toString() ?? "0" },
       sales: null,
     };
@@ -556,8 +561,26 @@ export async function promotionReport(id: string, now: Date = new Date()) {
     }),
   ]);
   const prevUnits = dec(prevShop._sum.qty?.toString() ?? "0").plus(prevWeb._sum.qty?.toString() ?? "0");
+  // الأصناف المشمولة الآن بأسعار اليوم وتكلفتها: سعرها قبل وبعد، والمستثنى (تحت التكلفة)
+  const covered = p.percent
+    ? await previewPromotion(
+        { scope: p.scope, categoryIds: p.categoryIds, productIds: p.productIds, percent: Number(p.percent.toString()) },
+        rate,
+        500,
+      )
+    : null;
   return {
     ...base,
+    covered,
+    scopeText:
+      p.scope === "ALL"
+        ? "كل الأصناف"
+        : p.scope === "CATEGORY"
+          ? (await prisma.category.findMany({ where: { id: { in: p.categoryIds } }, select: { nameAr: true } }))
+              .map((c) => c.nameAr)
+              .join("، ")
+          : `${p.productIds.length} منتج`,
+    channels: [p.inStore ? "المحل" : null, p.online ? "المتجر" : null].filter(Boolean).join(" و"),
     wrap: null,
     sales: {
       units: units.toFixed(),

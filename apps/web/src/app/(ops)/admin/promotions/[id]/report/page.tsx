@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { roleCan } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session";
-import { formatAmount, formatPercent, formatShortDate } from "@/lib/format";
+import { formatAmount, formatMargin, formatPercent, formatShortDate } from "@/lib/format";
 import { PROMOTION_STATUS_LABELS, promotionReport } from "@/lib/promotions";
 
 export const metadata: Metadata = { title: "تقرير العرض | غصن" };
@@ -44,7 +44,7 @@ export default async function PromotionReportPage({ params }: { params: Promise<
               {PROMOTION_STATUS_LABELS[r.status]}
             </Badge>
             {r.percent ? `${r.percent}% · ` : "تغليف مجاني · "}
-            {date(r.from)} — {date(r.to)}
+            {date(r.from)} — {date(r.to)} · على {r.scopeText} · {r.channels}
           </span>
         }
       />
@@ -111,6 +111,55 @@ export default async function PromotionReportPage({ params }: { params: Promise<
               </table>
             </div>
           </Card>
+          {r.covered ? (
+            <Card className="overflow-hidden">
+              <div className="flex flex-col gap-1 px-4 pt-4 pb-3">
+                <h2 className="font-semibold">الأصناف المشمولة ({r.covered.total})</h2>
+                <p className="text-sm text-muted-foreground">
+                  بأسعار اليوم وتكلفتها الحالية.
+                  {r.covered.excluded
+                    ? ` ${r.covered.excluded} مستثنى لأن سعره بعد العرض يصير تحت تكلفته — يُباع بسعره العادي.`
+                    : ""}
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[420px] text-sm tabular-nums">
+                  <thead className="bg-muted text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2.5 text-start font-semibold">الصنف</th>
+                      <th className="px-3 py-2.5 text-end font-semibold">السعر</th>
+                      <th className="px-3 py-2.5 text-end font-semibold">بعد العرض</th>
+                      <th className="px-3 py-2.5 text-end font-semibold">الحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.covered.rows.map((c, i) => (
+                      <tr key={i} className="border-t border-border">
+                        <td className="px-3 py-2.5">{c.label}</td>
+                        <td className="px-3 py-2.5 text-end">{formatAmount(c.priceSdg, 0)}</td>
+                        <td
+                          className={`px-3 py-2.5 text-end font-semibold ${c.state === "excluded" ? "text-muted-foreground line-through" : ""}`}
+                        >
+                          {formatAmount(c.promoSdg, 0)}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 text-end text-xs font-bold ${c.state === "excluded" ? "text-destructive" : c.state === "low" ? "text-warning" : "text-muted-foreground"}`}
+                        >
+                          {canCost && c.margin !== null ? `${formatMargin(c.margin)} · ` : ""}
+                          {c.state === "excluded" ? "مستثنى" : c.state === "low" ? "هامش منخفض" : "عليه العرض"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {r.covered.total > r.covered.rows.length ? (
+                <p className="px-4 py-2 text-xs text-muted-foreground">
+                  يظهر أول {r.covered.rows.length} من {r.covered.total}.
+                </p>
+              ) : null}
+            </Card>
+          ) : null}
           <p className="text-xs text-muted-foreground">
             طلبات المتجر تُحسب من إنشائها (عدا الملغاة والمحاولات غير المكتملة)، وكلفة خصمها بالدولار بسعر الجنيه اليوم.
           </p>
