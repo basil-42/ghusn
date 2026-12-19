@@ -1,6 +1,6 @@
 "use client";
 
-import { CirclePause, Trash2 } from "lucide-react";
+import { CirclePause, Copy, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
@@ -67,5 +67,13 @@ export function PromotionRowActions({
       </div>
     );
   }
-  return null;
+  // الموقوف والمنتهي لا يعودان للعمل (D-212) — «نسخ» يفتح عرضاً جديداً بنفس الإعدادات (D-216)
+  return (
+    <Button asChild variant="outline" size="sm">
+      <Link href={`/admin/promotions/new?copy=${id}`}>
+        <Copy aria-hidden />
+        نسخ العرض
+      </Link>
+    </Button>
+  );
 }
